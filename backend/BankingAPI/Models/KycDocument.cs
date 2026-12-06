@@ -14,8 +14,15 @@ public class KycDocument
     [Required, MaxLength(255)]
     public string FileName { get; set; } = string.Empty;
 
-    [Required, MaxLength(500)]
-    public string FilePath { get; set; } = string.Empty;
+    // Kept nullable for compatibility with records stored through the new provider.
+    [MaxLength(500)]
+    public string? FilePath { get; set; }
+
+    [MaxLength(20)]
+    public string? StorageProvider { get; set; }
+
+    [MaxLength(500)]
+    public string? StorageKey { get; set; }
 
     [MaxLength(20)]
     public string Status { get; set; } = "Pending";

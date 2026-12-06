@@ -1,0 +1,12 @@
+.git
+.vs
+bin/
+obj/
+PrivateUploads/
+**/PrivateUploads/
+.env
+.env.*
+appsettings.Development.json
+appsettings.AiService.example.json
+*.user
+*.suo

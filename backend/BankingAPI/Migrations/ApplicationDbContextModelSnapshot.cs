@@ -243,7 +243,6 @@ namespace BankingAPI.Migrations
                         .HasColumnType("character varying(255)");
 
                     b.Property<string>("FilePath")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -259,6 +258,14 @@ namespace BankingAPI.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("StorageProvider")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 

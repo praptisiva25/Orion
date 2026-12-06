@@ -16,6 +16,7 @@ namespace BankingAPI.Controllers;
 public class KycController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
+    private readonly IKycFileStorage _fileStorage;
     private readonly IWebHostEnvironment _environment;
     private readonly AuditLogService _auditLog;
     private readonly NotificationService _notificationService;
@@ -23,11 +24,13 @@ public class KycController : ControllerBase
     public KycController(
         ApplicationDbContext db,
         IWebHostEnvironment environment,
+        IKycFileStorage fileStorage,
         AuditLogService auditLog, 
         NotificationService notificationService)
     {
         _db = db;
         _environment = environment;
+        _fileStorage = fileStorage;
         _auditLog = auditLog;
         _notificationService = notificationService;
     }
@@ -37,7 +40,8 @@ public class KycController : ControllerBase
     [RequestSizeLimit(5_000_000)]
     public async Task<IActionResult> Upload(
         IFormFile file,
-        [FromForm] KycUploadRequestDto request)
+        [FromForm] KycUploadRequestDto request,
+        CancellationToken cancellationToken)
     {
         var allowedTypes = new[] { "PAN", "Aadhaar" };
 
@@ -68,6 +72,16 @@ public class KycController : ControllerBase
             });
         }
 
+        var expectedContentType = extension switch
+        {
+            ".pdf" => "application/pdf",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            _ => null
+        };
+        if (!string.Equals(file.ContentType, expectedContentType, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "The file content type does not match its extension." });
+
         var header = new byte[8];
         await using (var validationStream = file.OpenReadStream())
         {
@@ -82,35 +96,30 @@ public class KycController : ControllerBase
         var userId = int.Parse(
             User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-        var uploadPath = Path.Combine(
-            _environment.ContentRootPath,
-            "PrivateUploads",
-            "Kyc");
-
-        Directory.CreateDirectory(uploadPath);
-
-        var storedFileName = $"{Guid.NewGuid()}{extension}";
-        var fullPath = Path.Combine(uploadPath, storedFileName);
-
+        string? storageKey = null;
         try
         {
-            using (var stream = new FileStream(
-                fullPath, FileMode.CreateNew))
-            {
-                await file.CopyToAsync(stream);
-            }
+            await using var uploadStream = file.OpenReadStream();
+            storageKey = await _fileStorage.UploadAsync(uploadStream, extension, cancellationToken);
 
             var document = new KycDocument
             {
                 UserId = userId,
                 DocumentType = request.DocumentType,
                 FileName = Path.GetFileName(file.FileName),
-                FilePath = fullPath,
+                FilePath = null,
+                StorageProvider = _fileStorage.Provider,
+                StorageKey = storageKey,
                 Status = "Pending"
             };
 
             _db.KycDocuments.Add(document);
-            await _db.SaveChangesAsync();
+            try { await _db.SaveChangesAsync(cancellationToken); }
+            catch
+            {
+                await _fileStorage.DeleteAsync(storageKey, CancellationToken.None);
+                throw;
+            }
 
             await _auditLog.LogAsync(
                 userId,
@@ -139,13 +148,7 @@ public class KycController : ControllerBase
                 }
             });
         }
-        catch
-        {
-            if (System.IO.File.Exists(fullPath))
-                System.IO.File.Delete(fullPath);
-
-            throw;
-        }
+        catch { throw; }
     }
 
     // Customer views their own documents
@@ -239,12 +242,13 @@ public class KycController : ControllerBase
     [Authorize(Roles = "Admin,Officer")]
     public async Task<IActionResult> GetDocumentFile(
         int id,
-        [FromQuery] bool download = false)
+        [FromQuery] bool download = false,
+        CancellationToken cancellationToken = default)
     {
         var document = await _db.KycDocuments
             .AsNoTracking()
             .Where(d => d.Id == id)
-            .Select(d => new { d.FilePath, d.FileName })
+            .Select(d => new { d.FilePath, d.FileName, d.StorageProvider, d.StorageKey })
             .FirstOrDefaultAsync();
 
         if (document == null)
@@ -262,34 +266,34 @@ public class KycController : ControllerBase
         if (contentType == null)
             return BadRequest(new { message = "Stored document type is not supported." });
 
-        string fullPath;
-        string rootPath;
+        Stream? stream;
         try
         {
-            rootPath = Path.GetFullPath(Path.Combine(
-                _environment.ContentRootPath, "PrivateUploads", "Kyc"));
-            fullPath = Path.GetFullPath(document.FilePath);
+            if (document.StorageKey != null && document.StorageProvider == _fileStorage.Provider)
+                stream = await _fileStorage.OpenReadAsync(document.StorageKey, cancellationToken);
+            else if (document.FilePath != null)
+            {
+                // Legacy rows retain their original absolute path. Constrain reads to the existing private KYC directory.
+                var root = Path.GetFullPath(Path.Combine(_environment.ContentRootPath, "PrivateUploads", "Kyc"));
+                var full = Path.GetFullPath(document.FilePath);
+                var prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                stream = full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(full)
+                    ? System.IO.File.OpenRead(full) : null;
+            }
+            else stream = null;
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return NotFound(new { message = "Document file is unavailable." });
-        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Document storage is temporarily unavailable." }); }
 
-        var rootPrefix = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
-        if (!fullPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
-            !System.IO.File.Exists(fullPath))
-        {
-            return NotFound(new { message = "Document file is unavailable." });
-        }
-
-        await using (var stream = System.IO.File.OpenRead(fullPath))
-        {
-            var header = new byte[8];
-            var bytesRead = await stream.ReadAsync(header);
-            if (!HasExpectedSignature(extension, header, bytesRead))
-                return BadRequest(new { message = "Stored file content does not match its type." });
-        }
+        if (stream == null) return NotFound(new { message = "Document file is unavailable." });
+        var header = new byte[8];
+        int bytesRead;
+        try { bytesRead = await stream.ReadAsync(header, cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { await stream.DisposeAsync(); throw; }
+        catch { await stream.DisposeAsync(); return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Document storage is temporarily unavailable." }); }
+        if (!HasExpectedSignature(extension, header, bytesRead)) { await stream.DisposeAsync(); return BadRequest(new { message = "Stored file content does not match its type." }); }
+        if (stream.CanSeek) stream.Position = 0;
+        else stream = new PrefixStream(header.AsMemory(0, bytesRead).ToArray(), stream);
 
         var safeFileName = Path.GetFileName(document.FileName).Replace("\"", "");
         var disposition = download ? "attachment" : "inline";
@@ -297,7 +301,8 @@ public class KycController : ControllerBase
             $"{disposition}; filename*=UTF-8''{Uri.EscapeDataString(safeFileName)}";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
 
-        return PhysicalFile(fullPath, contentType, enableRangeProcessing: true);
+        Response.Headers["Accept-Ranges"] = "none";
+        return File(stream, contentType);
     }
 
     // Admin and Officer review documents
@@ -376,5 +381,17 @@ public class KycController : ControllerBase
             ".png" => bytesRead >= 8 && header.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
             _ => false
         };
+    }
+
+    private sealed class PrefixStream(byte[] prefix, Stream inner) : Stream
+    {
+        private int _position;
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) { var n = Math.Min(count, prefix.Length - _position); if (n > 0) { Array.Copy(prefix, _position, buffer, offset, n); _position += n; return n; } return inner.Read(buffer, offset, count); }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) { var n = Math.Min(buffer.Length, prefix.Length - _position); if (n > 0) { prefix.AsMemory(_position, n).CopyTo(buffer); _position += n; return n; } return await inner.ReadAsync(buffer, ct); }
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        public override async ValueTask DisposeAsync() { await inner.DisposeAsync(); GC.SuppressFinalize(this); }
+        public override void Flush() => throw new NotSupportedException(); public override long Seek(long o, SeekOrigin so) => throw new NotSupportedException(); public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] b,int o,int c) => throw new NotSupportedException();
     }
 }

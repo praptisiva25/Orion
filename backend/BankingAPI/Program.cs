@@ -6,18 +6,44 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using BankingAPI.Services;
 using BankingAPI.Services.AI;
 using Microsoft.Extensions.Options;
+using Amazon;
+using Amazon.S3;
+using BankingAPI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+if (allowedOrigins.Length == 0 && builder.Environment.IsDevelopment())
+    allowedOrigins = ["http://localhost:3000"];
+if (allowedOrigins.Length == 0 || allowedOrigins.Any(origin =>
+        !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+        uri.Scheme is not ("http" or "https") ||
+        uri.GetLeftPart(UriPartial.Authority).TrimEnd('/') != origin.TrimEnd('/') ||
+        origin.Contains('*')))
+    throw new InvalidOperationException("Configure Cors:AllowedOrigins with one or more exact HTTP(S) frontend origins.");
+
+builder.Services.Configure<KycStorageOptions>(builder.Configuration.GetSection(KycStorageOptions.SectionName));
+var kycStorage = builder.Configuration.GetSection(KycStorageOptions.SectionName).Get<KycStorageOptions>() ?? new KycStorageOptions();
+if (string.Equals(kycStorage.Provider, "S3", StringComparison.OrdinalIgnoreCase))
+{
+    if (string.IsNullOrWhiteSpace(kycStorage.BucketName) || string.IsNullOrWhiteSpace(kycStorage.Region))
+        throw new InvalidOperationException("KycStorage:BucketName and KycStorage:Region are required when KycStorage:Provider is S3.");
+    var region = RegionEndpoint.GetBySystemName(kycStorage.Region);
+    builder.Services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(new AmazonS3Config { RegionEndpoint = region }));
+    builder.Services.AddSingleton<IKycFileStorage, S3KycFileStorage>();
+}
+else if (string.Equals(kycStorage.Provider, "Local", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IKycFileStorage, LocalKycFileStorage>();
+else throw new InvalidOperationException("KycStorage:Provider must be Local or S3.");
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
     {
         policy
-            .WithOrigins("http://localhost:3000")
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -25,6 +51,8 @@ builder.Services.AddCors(options =>
 
 var connectionString = builder.Configuration
     .GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -55,6 +83,8 @@ var jwtKey = builder.Configuration["Jwt:Key"]
 
 var jwtIssuer = builder.Configuration["Jwt:Issuer"]!;
 var jwtAudience = builder.Configuration["Jwt:Audience"]!;
+if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+    throw new InvalidOperationException("Jwt:Issuer and Jwt:Audience are required.");
 
 builder.Services
     .AddAuthentication(options =>
@@ -181,6 +211,8 @@ app.MapGet("/db-test", async (ApplicationDbContext db) =>
 });
 
 app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new { status = "healthy" }))
+    .AllowAnonymous();
 
 
 using (var scope = app.Services.CreateScope())
