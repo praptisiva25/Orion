@@ -191,6 +191,8 @@ class LocalDocumentRepository:
         self._manifests_path = manifests_path
 
     def save_source(self, content: bytes, media_type: str, manifest: SourceManifest) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", manifest.version):
+            raise DocumentIngestionError("Invalid document version.")
         digest = hashlib.sha256(content).hexdigest()
         if manifest.content_hash and manifest.content_hash.lower() != digest:
             raise DocumentIngestionError("Document content hash does not match its manifest.")
@@ -224,6 +226,8 @@ class LocalDocumentRepository:
         return target
 
     def save_manifest(self, manifest: SourceManifest) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", manifest.version):
+            raise DocumentIngestionError("Invalid document version.")
         self._manifests_path.mkdir(parents=True, exist_ok=True)
         safe_version = re.sub(r"[^a-zA-Z0-9._-]", "_", manifest.version)
         filename = f"{manifest.document_id}__{safe_version}.json"
@@ -245,3 +249,90 @@ class LocalDocumentRepository:
         except OSError:
             raise DocumentIngestionError("Source manifest could not be saved.") from None
         return target
+
+    def discard_version(self, manifest: SourceManifest) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", manifest.version):
+            return
+        safe_version = re.sub(r"[^a-zA-Z0-9._-]", "_", manifest.version)
+        (self._manifests_path / f"{manifest.document_id}__{safe_version}.json").unlink(missing_ok=True)
+        directory = self._documents_path / manifest.document_id
+        for extension in (".pdf", ".html", ".docx"):
+            (directory / f"{manifest.version}{extension}").unlink(missing_ok=True)
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+
+    def existing_content_hashes(self) -> set[str]:
+        """Return content hashes from previously saved manifests."""
+        hashes: set[str] = set()
+
+        if not self._manifests_path.exists():
+            return hashes
+
+        for path in self._manifests_path.glob("*.json"):
+            try:
+                manifest = SourceManifest.model_validate_json(
+                    path.read_text(encoding="utf-8")
+                )
+                if manifest.content_hash:
+                    hashes.add(manifest.content_hash.lower())
+            except Exception:
+                continue
+
+        return hashes
+
+    def list_documents(self) -> list[dict[str, object]]:
+        documents: dict[str, list[dict[str, object]]] = {}
+        if self._manifests_path.exists():
+            for path in self._manifests_path.glob("*.json"):
+                try:
+                    manifest = SourceManifest.model_validate_json(path.read_text(encoding="utf-8"))
+                    documents.setdefault(manifest.document_id, []).append(manifest.model_dump(mode="json"))
+                except Exception:
+                    continue
+        return [{"document_id": key, "versions": sorted(versions, key=lambda item: str(item["version"]))}
+                for key, versions in sorted(documents.items())]
+
+    def stage_delete(self, document_id: str) -> list[tuple[Path, Path]]:
+        """Move owned files out of live paths; caller commits or restores the move."""
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}", document_id):
+            raise DocumentIngestionError("Invalid document ID.")
+        staged: list[tuple[Path, Path]] = []
+        trash = self._documents_path / ".deleting" / document_id
+        try:
+            source_dir = self._documents_path / document_id
+            if source_dir.exists():
+                trash.mkdir(parents=True, exist_ok=True)
+                for item in source_dir.iterdir():
+                    target = trash / item.name
+                    os.replace(item, target)
+                    staged.append((target, item))
+            self._manifests_path.mkdir(parents=True, exist_ok=True)
+            for item in self._manifests_path.glob(f"{document_id}__*.json"):
+                target = trash / item.name
+                trash.mkdir(parents=True, exist_ok=True)
+                os.replace(item, target)
+                staged.append((target, item))
+            return staged
+        except Exception:
+            self.restore_delete(staged)
+            raise DocumentIngestionError("Document files could not be staged for deletion.") from None
+
+    @staticmethod
+    def restore_delete(staged: list[tuple[Path, Path]]) -> None:
+        for temporary, original in reversed(staged):
+            if temporary.exists():
+                original.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(temporary, original)
+
+    @staticmethod
+    def commit_delete(staged: list[tuple[Path, Path]]) -> None:
+        for temporary, _ in staged:
+            try:
+                if temporary.is_dir():
+                    shutil.rmtree(temporary)
+                else:
+                    temporary.unlink(missing_ok=True)
+            except OSError:
+                pass

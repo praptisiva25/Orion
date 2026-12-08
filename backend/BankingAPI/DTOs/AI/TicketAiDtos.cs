@@ -51,6 +51,18 @@ public sealed class AiNextBestActionRequestDto
 
     [JsonPropertyName("latest_sentiment")]
     public AiLatestSentimentDto? LatestSentiment { get; init; }
+
+    [JsonPropertyName("customer_context")]
+    public AiCustomerContextDto? CustomerContext { get; init; }
+}
+
+public sealed class AiCustomerContextDto
+{
+    [JsonPropertyName("city")]
+    public string? City { get; init; }
+
+    [JsonPropertyName("state")]
+    public string? State { get; init; }
 }
 
 public sealed class AiCustomerMessageDto

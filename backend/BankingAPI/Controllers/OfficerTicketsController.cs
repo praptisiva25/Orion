@@ -7,6 +7,7 @@ using BankingAPI.Services.AI;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Security.Claims;
 
 namespace BankingAPI.Controllers;
@@ -20,20 +21,17 @@ public class OfficerTicketsController : ControllerBase
     private readonly AuditLogService _auditLog;
     private readonly NotificationService _notifications;
     private readonly IAiTicketService _aiTicketService;
-    private readonly ITicketSentimentQueryService _ticketSentimentQuery;
 
     public OfficerTicketsController(
         ApplicationDbContext db,
         AuditLogService auditLog,
         NotificationService notifications,
-        IAiTicketService aiTicketService,
-        ITicketSentimentQueryService ticketSentimentQuery)
+        IAiTicketService aiTicketService)
     {
         _db = db;
         _auditLog = auditLog;
         _notifications = notifications;
         _aiTicketService = aiTicketService;
-        _ticketSentimentQuery = ticketSentimentQuery;
     }
 
     private int GetOfficerId()
@@ -91,70 +89,140 @@ public class OfficerTicketsController : ControllerBase
 
     [HttpPost("{id:int}/ai-summary")]
     public Task<IActionResult> GenerateAiSummary(int id, CancellationToken cancellationToken) =>
-        GenerateAiResultAsync(id, _aiTicketService.GenerateSummaryAsync, cancellationToken);
+        GenerateAiResultAsync(id, _aiTicketService.GenerateSummaryAsync, "Summary", cancellationToken);
 
     [HttpPost("{id:int}/suggested-response")]
     public Task<IActionResult> GenerateSuggestedResponse(int id, CancellationToken cancellationToken) =>
-        GenerateAiResultAsync(id, _aiTicketService.GenerateSuggestedResponseAsync, cancellationToken);
+        GenerateAiResultAsync(id, _aiTicketService.GenerateSuggestedResponseAsync, "SuggestedResponse", cancellationToken);
 
     [HttpPost("{id:int}/next-best-action")]
     public async Task<IActionResult> GenerateNextBestAction(int id, CancellationToken cancellationToken)
     {
         var officerId = GetOfficerId();
-        var ticket = await _db.SupportTickets
-            .AsNoTracking()
-            .Where(t => t.Id == id && t.AssignedOfficerId == officerId)
-            .Select(t => new { t.Id, t.Subject, t.Description, t.Status, t.Priority })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (ticket == null)
-            return NotFound(new { message = "Assigned ticket not found." });
-
-        // NBA context contains customer-authored messages only. Select the latest bounded
-        // window, then restore ascending chronology for the model request.
-        var customerMessages = await _db.TicketMessages
-            .AsNoTracking()
-            .Where(message => message.SupportTicketId == id && message.SenderRole.ToLower() == "customer")
-            .OrderByDescending(message => message.SentAt)
-            .ThenByDescending(message => message.Id)
-            .Take(100)
-            .Select(message => message.Message)
-            .ToListAsync(cancellationToken);
-        var latestSentiment = await _ticketSentimentQuery.GetLatestSuccessfulAsync(id, cancellationToken);
-
-        var request = new AiNextBestActionRequestDto
+        AiNextBestActionRequestDto request;
+        int highWatermark;
+        string sentimentState;
+        await using (var snapshotTransaction = await _db.Database.BeginTransactionAsync(
+            IsolationLevel.RepeatableRead, cancellationToken))
         {
-            TicketId = ticket.Id,
-            Subject = ticket.Subject,
-            Description = ticket.Description,
-            Status = ticket.Status,
-            Priority = ticket.Priority,
-            Messages = customerMessages
-                .AsEnumerable()
-                .Reverse()
-                .Select(message => new AiCustomerMessageDto { SenderRole = "customer", Message = message })
-                .ToList(),
-            LatestSentiment = latestSentiment is null ? null : new AiLatestSentimentDto
+            var ticket = await _db.SupportTickets
+                .AsNoTracking()
+                .Where(t => t.Id == id && t.AssignedOfficerId == officerId)
+                .Select(t => new { t.Id, t.UserId, t.Subject, t.Description, t.Status, t.Priority, t.SentimentEventSequence })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (ticket == null)
+                return NotFound(new { message = "Assigned ticket not found." });
+
+            // RepeatableRead pins ticket sequence, messages, sentiment jobs/results, and
+            // profile context to one PostgreSQL snapshot. NBA only receives sentiment
+            // tied to the initial ticket or one of the customer messages in this window.
+            var customerMessages = await _db.TicketMessages
+                .AsNoTracking()
+                .Where(message => message.SupportTicketId == id && message.SenderRole.ToLower() == "customer")
+                .OrderByDescending(message => message.SentAt)
+                .ThenByDescending(message => message.Id)
+                .Take(100)
+                .Select(message => new { message.Id, message.Message })
+                .ToListAsync(cancellationToken);
+            var includedMessageIds = customerMessages.Select(message => message.Id).ToArray();
+            var initialSentimentJob = await _db.TicketSentimentJobs.AsNoTracking()
+                .Where(job => job.SupportTicketId == id && job.EventSequence == 0)
+                .Select(job => new { job.Status })
+                .FirstOrDefaultAsync(cancellationToken);
+            var relevantPendingSentiment = await _db.TicketSentimentJobs.AsNoTracking()
+                .AnyAsync(job => job.SupportTicketId == id &&
+                    job.EventSequence <= ticket.SentimentEventSequence &&
+                    (job.EventSequence == 0 ||
+                     (job.TicketMessageId.HasValue && includedMessageIds.Contains(job.TicketMessageId.Value))) &&
+                    job.Status != "Completed" && job.Status != "Failed", cancellationToken);
+            if (relevantPendingSentiment)
+                return Conflict(new { message = "Sentiment analysis for the current conversation is still running. Retry NBA generation shortly." });
+
+            var latestSentiment = await _db.TicketSentiments.AsNoTracking()
+                .Where(item => item.SupportTicketId == id &&
+                    item.EventSequence <= ticket.SentimentEventSequence &&
+                    (item.EventSequence == 0 ||
+                     (item.TicketMessageId.HasValue && includedMessageIds.Contains(item.TicketMessageId.Value))))
+                .OrderByDescending(item => item.EventSequence)
+                .ThenByDescending(item => item.Id)
+                .Select(item => new { item.SentimentLabel, item.Confidence })
+                .FirstOrDefaultAsync(cancellationToken);
+            var customerLocation = await _db.CustomerProfiles.AsNoTracking()
+                .Where(profile => profile.UserId == ticket.UserId)
+                .Select(profile => new AiCustomerContextDto
+                {
+                    City = string.IsNullOrWhiteSpace(profile.City) ? null : profile.City.Trim(),
+                    State = string.IsNullOrWhiteSpace(profile.State) ? null : profile.State.Trim()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            request = new AiNextBestActionRequestDto
             {
-                Label = latestSentiment.SentimentLabel.ToLowerInvariant(),
-                Confidence = latestSentiment.Confidence
-            }
-        };
+                TicketId = ticket.Id,
+                Subject = ticket.Subject,
+                Description = ticket.Description,
+                Status = ticket.Status,
+                Priority = ticket.Priority,
+                Messages = customerMessages
+                    .AsEnumerable()
+                    .Reverse()
+                    .Select(message => new AiCustomerMessageDto { SenderRole = "customer", Message = message.Message })
+                    .ToList(),
+                LatestSentiment = latestSentiment is null ? null : new AiLatestSentimentDto
+                {
+                    Label = latestSentiment.SentimentLabel.ToLowerInvariant(),
+                    Confidence = latestSentiment.Confidence
+                },
+                CustomerContext = customerLocation
+            };
+            highWatermark = customerMessages.Count == 0 ? 0 : customerMessages.Max(message => message.Id);
+            sentimentState = latestSentiment is not null ? "Available" : initialSentimentJob is null
+                ? "InitialJobMissing" : initialSentimentJob.Status == "Failed"
+                    ? "UnavailableAfterInitialFailure" : "NoSuccessfulSentiment";
+            await snapshotTransaction.CommitAsync(cancellationToken);
+        }
+
+        var workflow = await EnsureAiWorkflowAsync(id, cancellationToken);
+        var nbaToken = await TicketAiWorkflowCoordinator.TryClaimStepAsync(
+            _db, workflow.Id, "Nba", workerLease: null, manual: true,
+            leaseSeconds: (int)TicketSentimentWorker.ComputeLeaseDuration(180).TotalSeconds,
+            cancellationToken);
+        if (nbaToken is null)
+            return Conflict(new { message = "AI generation is already running for this ticket. Retry shortly." });
 
         try
         {
             var result = await _aiTicketService.GenerateNextBestActionAsync(request, cancellationToken);
+            var resultJson = System.Text.Json.JsonSerializer.Serialize(
+                result, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            var saved = await TicketAiWorkflowCoordinator.CompleteStepAsync(
+                _db, workflow.Id, "Nba", nbaToken.Value, workerLease: null, resultJson, highWatermark, sentimentState, cancellationToken);
+            if (!saved) return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return Ok(result);
         }
         catch (AiTicketServiceException exception)
         {
+            await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
+                workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return StatusCode(exception.StatusCode, new { message = exception.Message });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch
+        {
+            await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
+                workerLease: null, "ManualGenerationFailure", manual: true, cancellationToken);
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            return StatusCode(502, new { message = "Next Best Action generation failed." });
         }
     }
 
     private async Task<IActionResult> GenerateAiResultAsync(
         int ticketId,
         Func<AiTicketContextRequestDto, CancellationToken, Task<string>> generate,
+        string resultKind,
         CancellationToken cancellationToken)
     {
         var officerId = GetOfficerId();
@@ -175,7 +243,7 @@ public class OfficerTicketsController : ControllerBase
             .OrderByDescending(message => message.SentAt)
             .ThenByDescending(message => message.Id)
             .Take(100)
-            .Select(message => new { message.SenderRole, message.Message })
+            .Select(message => new { message.Id, message.SenderRole, message.Message })
             .ToListAsync(cancellationToken);
 
         var request = new AiTicketContextRequestDto
@@ -193,15 +261,51 @@ public class OfficerTicketsController : ControllerBase
                 .ToList()
         };
 
+        var workflow = await EnsureAiWorkflowAsync(ticketId, cancellationToken);
+        var step = resultKind;
+        var stepToken = await TicketAiWorkflowCoordinator.TryClaimStepAsync(
+            _db, workflow.Id, step, workerLease: null, manual: true,
+            leaseSeconds: (int)TicketSentimentWorker.ComputeLeaseDuration(180).TotalSeconds,
+            cancellationToken);
+        if (stepToken is null)
+            return Conflict(new { message = "AI generation is already running for this ticket. Retry shortly." });
+
         try
         {
             var result = await generate(request, cancellationToken);
+            var highWatermark = recentMessages.Count == 0 ? 0 : recentMessages[0].Id;
+            var saved = await TicketAiWorkflowCoordinator.CompleteStepAsync(
+                _db, workflow.Id, step, stepToken.Value, workerLease: null, result, highWatermark,
+                nbaSentimentState: null, cancellationToken);
+            if (!saved) return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return Ok(new AiGeneratedTextResponseDto { Result = result });
         }
         catch (AiTicketServiceException exception)
         {
+            await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
+                workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return StatusCode(exception.StatusCode, new { message = exception.Message });
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch
+        {
+            await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
+                workerLease: null, "ManualGenerationFailure", manual: true, cancellationToken);
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            return StatusCode(502, new { message = "AI generation failed." });
+        }
+    }
+
+    private async Task<TicketAiWorkflow> EnsureAiWorkflowAsync(int ticketId, CancellationToken cancellationToken)
+    {
+        var workflow = await _db.TicketAiWorkflows.FirstOrDefaultAsync(item => item.SupportTicketId == ticketId, cancellationToken);
+        if (workflow is not null) return workflow;
+        workflow = new TicketAiWorkflow { SupportTicketId = ticketId, Status = "Partial" };
+        _db.TicketAiWorkflows.Add(workflow);
+        await _db.SaveChangesAsync(cancellationToken);
+        return workflow;
     }
 
     // Get one assigned ticket

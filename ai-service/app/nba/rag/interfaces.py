@@ -25,9 +25,19 @@ class DocumentChunker(Protocol):
 
 
 class VectorStore(Protocol):
-    """Future FAISS adapter; implementations must persist metadata beside vectors."""
+    """Persistent vector store with document-level management."""
 
-    def add(self, chunks: Sequence[KnowledgeChunk], vectors: Sequence[Sequence[float]]) -> None: ...
+    def add(
+        self,
+        chunks: Sequence[KnowledgeChunk],
+        vectors: Sequence[Sequence[float]],
+    ) -> int: ...
+
+    def remove_document(
+        self,
+        document_id: str,
+        document_version: str | None = None,
+    ) -> int: ...
 
     def search(
         self,

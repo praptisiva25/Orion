@@ -271,6 +271,7 @@ def _context(request: NextBestActionRequest) -> dict[str, object]:
         "priority": request.priority,
         "customer_messages": [redact_sensitive_text(message.message) for message in request.messages],
         "latest_successful_sentiment": request.latest_sentiment.model_dump() if request.latest_sentiment else None,
+        "customer_context": request.customer_context.model_dump(exclude_none=True) if request.customer_context else None,
     }
 
 

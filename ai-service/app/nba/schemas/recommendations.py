@@ -24,6 +24,12 @@ class LatestSentiment(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
+class NbaCustomerContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    city: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
+
+
 class NextBestActionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticket_id: int = Field(gt=0)
@@ -33,6 +39,7 @@ class NextBestActionRequest(BaseModel):
     priority: str = Field(min_length=1, max_length=20)
     messages: list[NbaCustomerMessage] = Field(default_factory=list, max_length=100)
     latest_sentiment: LatestSentiment | None = None
+    customer_context: NbaCustomerContext | None = None
 
     @field_validator("subject", "description", "status", "priority")
     @classmethod

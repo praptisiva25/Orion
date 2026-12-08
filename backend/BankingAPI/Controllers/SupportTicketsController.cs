@@ -1,4 +1,5 @@
 using BankingAPI.Data;
+using BankingAPI.DTOs.AI;
 using BankingAPI.DTOs.SupportTickets;
 using BankingAPI.Models;
 using BankingAPI.Services;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace BankingAPI.Controllers;
 
@@ -69,6 +71,14 @@ public class SupportTicketsController : ControllerBase
 
         await using (var transaction = await _db.Database.BeginTransactionAsync(cancellationToken))
         {
+            var customerLocation = await _db.CustomerProfiles.AsNoTracking()
+                .Where(profile => profile.UserId == userId)
+                .Select(profile => new AiCustomerContextDto
+                {
+                    City = string.IsNullOrWhiteSpace(profile.City) ? null : profile.City.Trim(),
+                    State = string.IsNullOrWhiteSpace(profile.State) ? null : profile.State.Trim()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
             _db.SupportTickets.Add(ticket);
             await _db.SaveChangesAsync(cancellationToken);
             _db.TicketSentimentJobs.Add(new TicketSentimentJob
@@ -78,17 +88,40 @@ public class SupportTicketsController : ControllerBase
                 AnalysisStage = "Initial",
                 Status = "Pending"
             });
+            var inputSnapshot = new TicketAiWorkflowInputSnapshot
+            {
+                TicketId = ticket.Id,
+                Subject = ticket.Subject,
+                Description = ticket.Description,
+                Status = ticket.Status,
+                Priority = ticket.Priority,
+                MessageHighWatermark = null,
+                CustomerMessageSequence = 0,
+                CustomerCity = customerLocation?.City,
+                CustomerState = customerLocation?.State,
+                CapturedAt = DateTime.UtcNow
+            };
+            _db.TicketAiWorkflows.Add(new TicketAiWorkflow
+            {
+                SupportTicketId = ticket.Id,
+                Status = "Pending",
+                SummaryStatus = "Pending",
+                SuggestedResponseStatus = "Pending",
+                NbaStatus = "Pending",
+                InputSnapshotJson = JsonSerializer.Serialize(inputSnapshot,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                InputEventSequence = 0
+            });
             await _db.SaveChangesAsync(cancellationToken);
+            await _auditLog.LogAsync(
+                userId,
+                "Support Ticket Created",
+                "SupportTicket",
+                ticket.Id,
+                "Customer created a support ticket."
+            );
             await transaction.CommitAsync(cancellationToken);
         }
-
-        await _auditLog.LogAsync(
-            userId,
-            "Support Ticket Created",
-            "SupportTicket",
-            ticket.Id,
-            "Customer created a support ticket."
-        );
 
         return Ok(new
         {

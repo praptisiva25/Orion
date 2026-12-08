@@ -253,6 +253,54 @@ class FaissVectorStore:
         self._next_id += len(ids)
         return len(ids)
 
+    def remove_document(
+        self,
+        document_id: str,
+        document_version: str | None = None,
+    ) -> int:
+        """Remove all vectors and metadata belonging to a document."""
+
+        self._ensure_loaded()
+
+        if not document_id or not document_id.strip():
+            raise ValueError("Document ID must not be empty.")
+
+        ids_to_remove = [
+            vector_id
+            for vector_id, chunk in self._records.items()
+            if chunk.document_id == document_id
+            and (
+                document_version is None
+                or chunk.document_version == document_version
+            )
+        ]
+
+        if not ids_to_remove:
+            return 0
+
+        new_index = self._load_faiss().clone_index(self._index)
+        ids_array = np.asarray(ids_to_remove, dtype=np.int64)
+
+        removed_count = new_index.remove_ids(ids_array)
+
+        if removed_count != len(ids_to_remove):
+            raise VectorStoreIntegrityError(
+                "FAISS document deletion was incomplete."
+            )
+
+        new_records = {
+            vector_id: chunk
+            for vector_id, chunk in self._records.items()
+            if vector_id not in set(ids_to_remove)
+        }
+
+        self._publish_generation(new_index, new_records)
+
+        self._index = new_index
+        self._records = new_records
+
+        return removed_count
+
     def rebuild(self, chunks: Sequence[KnowledgeChunk], vectors: Sequence[Sequence[float]]) -> int:
         self._validate_chunks(chunks)
         matrix = self._validate_vectors(vectors, len(chunks))

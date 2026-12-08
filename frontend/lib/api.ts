@@ -88,6 +88,7 @@ export async function apiRequest<T>(
       message = data.filter((item): item is string => typeof item === "string").join(" ") || message;
     } else if (typeof data === "object" && data !== null) {
       if ("message" in data && typeof data.message === "string") message = data.message;
+      else if ("detail" in data && typeof data.detail === "string") message = data.detail;
       else if ("title" in data && typeof data.title === "string") message = data.title;
       else if ("errors" in data && Array.isArray(data.errors)) {
         message = data.errors.filter((item): item is string => typeof item === "string").join(" ") || message;
@@ -123,6 +124,12 @@ async function apiFileRequest(endpoint: string): Promise<Blob> {
 }
 
 export const bankingApi = {
+  getKnowledgeBaseDocuments: () => apiRequest<Array<{ document_id: string; versions: Array<Record<string, unknown>> }>>("/api/admin/knowledge-base/documents"),
+  uploadKnowledgeBaseDocument: (file: File, manifest: Record<string, unknown>) => {
+    const form = new FormData(); form.append("file", file); form.append("manifest_json", JSON.stringify(manifest));
+    return apiRequest<{ message: string; document_id: string; document_version: string; content_hash: string; chunk_count: number; indexed_count: number; review_status: string }>("/api/admin/knowledge-base/documents", { method: "POST", body: form });
+  },
+  deleteKnowledgeBaseDocument: (id: string) => apiRequest<{ message: string }>(`/api/admin/knowledge-base/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
   getCurrentUser: () => apiRequest<AuthUser>("/api/auth/me"),
 
   getAdminDashboard: () => apiRequest<AdminDashboard>("/api/admin/dashboard/summary"),

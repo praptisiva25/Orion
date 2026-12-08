@@ -180,6 +180,13 @@ builder.Services.AddHttpClient<ISentimentAnalysisClient, SentimentAnalysisClient
     client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds is >= 1 and <= 180
         ? options.TimeoutSeconds : 75);
 }).RedactLoggedHeaders(["Authorization"]);
+builder.Services.AddHttpClient<BankingAPI.Controllers.AdminKnowledgeBaseController>((services, client) =>
+{
+    var options = services.GetRequiredService<IOptions<AiServiceOptions>>().Value;
+    if (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme is "http" or "https")
+        client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/') ? options.BaseUrl : options.BaseUrl + "/");
+    client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds is >= 1 and <= 180 ? options.TimeoutSeconds : 75);
+}).RedactLoggedHeaders(["Authorization"]);
 builder.Services.AddHostedService<TicketSentimentWorker>();
 
 builder.Services.AddControllers();

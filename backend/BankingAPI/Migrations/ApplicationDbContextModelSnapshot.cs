@@ -417,6 +417,158 @@ namespace BankingAPI.Migrations
                     b.ToTable("SupportTickets");
                 });
 
+            modelBuilder.Entity("BankingAPI.Models.TicketAiWorkflow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ActiveStep")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("ActiveStepLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ActiveStepLeaseToken")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActiveStepPriorStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("InputEventSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("InputMessageHighWatermark")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InputSnapshotJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("LastFailureCategory")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("LeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("NbaAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NbaErrorCategory")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("NbaGeneratedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("NbaInputMessageHighWatermark")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NbaRecommendationsJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("NbaSentimentState")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasDefaultValue("WaitingForInitial")
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("NbaStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("NbaVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SuggestedResponseAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SuggestedResponseDraft")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SuggestedResponseErrorCategory")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("SuggestedResponseGeneratedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SuggestedResponseInputMessageHighWatermark")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SuggestedResponseStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SuggestedResponseVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("text");
+
+                    b.Property<int>("SummaryAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SummaryErrorCategory")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("SummaryGeneratedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SummaryInputMessageHighWatermark")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SummaryStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SummaryVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SupportTicketId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SupportTicketId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextAttemptAt", "CreatedAt");
+
+                    b.ToTable("TicketAiWorkflows");
+                });
+
             modelBuilder.Entity("BankingAPI.Models.TicketMessage", b =>
                 {
                     b.Property<int>("Id")
@@ -575,47 +727,6 @@ namespace BankingAPI.Migrations
                     b.HasIndex("Status", "NextAttemptAt", "CreatedAt");
 
                     b.ToTable("TicketSentimentJobs");
-                });
-
-            modelBuilder.Entity("BankingAPI.Models.User", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Email")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<string>("FullName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("PasswordHash")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Email")
-                        .IsUnique();
-
-                    b.ToTable("Users", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<int>", b =>
@@ -804,6 +915,15 @@ namespace BankingAPI.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BankingAPI.Models.TicketAiWorkflow", b =>
+                {
+                    b.HasOne("BankingAPI.Models.SupportTicket", null)
+                        .WithMany()
+                        .HasForeignKey("SupportTicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

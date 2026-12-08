@@ -17,6 +17,7 @@ const navigation = [
   ["KYC Reviews", "/admin/kyc"],
   ["Support Tickets", "/admin/support"],
   ["Sentiment Analytics", "/admin/sentiment"],
+  ["Knowledge Base", "/admin/knowledge-base"],
   ["Audit Logs", "/admin/audit-logs"],
 ] as const;
 

@@ -16,9 +16,7 @@ namespace BankingAPI.Data
             : base(options)
         {
         }
-
-        // Existing legacy Users table
-        public DbSet<User> LegacyUsers => Set<User>();
+ 
         public DbSet<CustomerProfile> CustomerProfiles => Set<CustomerProfile>();
         public DbSet<BankingProduct> BankingProducts => Set<BankingProduct>();
         public DbSet<ProductApplication> ProductApplications => Set<ProductApplication>();
@@ -29,6 +27,7 @@ namespace BankingAPI.Data
         public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
         public DbSet<TicketSentimentJob> TicketSentimentJobs => Set<TicketSentimentJob>();
         public DbSet<TicketSentiment> TicketSentiments => Set<TicketSentiment>();
+        public DbSet<TicketAiWorkflow> TicketAiWorkflows => Set<TicketAiWorkflow>();
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -72,14 +71,6 @@ namespace BankingAPI.Data
              .WithMany()
              .HasForeignKey(k => k.ReviewedBy)
              .OnDelete(DeleteBehavior.Restrict);
-
-            modelBuilder.Entity<User>(entity =>
-            {
-                entity.ToTable("Users");
-
-                entity.HasIndex(u => u.Email)
-                    .IsUnique();
-            });
 
             modelBuilder.Entity<SupportTicket>()
             .HasOne<ApplicationUser>()
@@ -140,6 +131,27 @@ namespace BankingAPI.Data
                     table.HasCheckConstraint("CK_TicketSentiments_Label", "\"SentimentLabel\" IN ('negative', 'neutral', 'positive')");
                     table.HasCheckConstraint("CK_TicketSentiments_Confidence", "\"Confidence\" >= 0 AND \"Confidence\" <= 1");
                 });
+            });
+
+            modelBuilder.Entity<TicketAiWorkflow>(entity =>
+            {
+                entity.HasOne<SupportTicket>().WithMany().HasForeignKey(job => job.SupportTicketId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(job => job.SupportTicketId).IsUnique();
+                entity.HasIndex(job => new { job.Status, job.NextAttemptAt, job.CreatedAt });
+                entity.Property(job => job.Status).HasMaxLength(20);
+                entity.Property(job => job.LastFailureCategory).HasMaxLength(50);
+                entity.Property(job => job.SummaryStatus).HasMaxLength(20);
+                entity.Property(job => job.SummaryErrorCategory).HasMaxLength(50);
+                entity.Property(job => job.SuggestedResponseStatus).HasMaxLength(20);
+                entity.Property(job => job.SuggestedResponseErrorCategory).HasMaxLength(50);
+                entity.Property(job => job.NbaStatus).HasMaxLength(20);
+                entity.Property(job => job.NbaSentimentState).HasMaxLength(40).HasDefaultValue("WaitingForInitial");
+                entity.Property(job => job.NbaErrorCategory).HasMaxLength(50);
+                entity.Property(job => job.NbaRecommendationsJson).HasColumnType("jsonb");
+                entity.Property(job => job.InputSnapshotJson).HasColumnType("jsonb");
+                entity.Property(job => job.ActiveStep).HasMaxLength(30);
+                entity.Property(job => job.ActiveStepPriorStatus).HasMaxLength(20);
             });
         }
     }

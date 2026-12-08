@@ -79,6 +79,90 @@ public sealed class TicketSentimentPostgresIntegrationTests
     }
 
     [PostgresFact]
+    public async Task Worker_DelayedCompletionRejectsLeaseExpiredWhileWaitingForJobRowLock()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var customerId = await database.CreateCustomerAsync();
+        var ticket = await database.CreateTicketAsync(customerId);
+        await AddJobAsync(database, ticket.Id, 0);
+        var client = new FirstResponseThenBlockSentimentClient();
+        await using var host = CreateWorkerHost(database, client);
+        await host.StartAsync();
+
+        try
+        {
+            await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            await using var locker = database.CreateContext();
+            await using var transaction = await locker.Database.BeginTransactionAsync();
+            var job = await locker.TicketSentimentJobs
+                .FromSqlInterpolated($"SELECT * FROM \"TicketSentimentJobs\" WHERE \"SupportTicketId\" = {ticket.Id} FOR UPDATE")
+                .AsNoTracking().SingleAsync();
+            await locker.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "TicketSentimentJobs"
+                SET "LeaseExpiresAt" = clock_timestamp() + interval '800 milliseconds'
+                WHERE "Id" = {job.Id};
+                """);
+
+            client.ReleaseFirst();
+            await Task.Delay(TimeSpan.FromMilliseconds(150));
+            Assert.Equal(1, client.CallCount);
+            await Task.Delay(TimeSpan.FromMilliseconds(900));
+            await transaction.CommitAsync();
+
+            await client.SecondEntered.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            await using var verify = database.CreateContext();
+            Assert.Empty(await verify.TicketSentiments.ToListAsync());
+        }
+        finally
+        {
+            client.ReleaseFirst();
+            await host.StopAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task Worker_OldSentimentLeaseCannotPersistAfterAnotherWorkerReclaimsJob()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var customerId = await database.CreateCustomerAsync();
+        var ticket = await database.CreateTicketAsync(customerId);
+        await AddJobAsync(database, ticket.Id, 0);
+        var client = new FirstResponseThenBlockSentimentClient();
+        await using var host = CreateWorkerHost(database, client);
+        await host.StartAsync();
+
+        try
+        {
+            await client.FirstEntered.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            var replacementLease = Guid.NewGuid();
+            await using (var db = database.CreateContext())
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE "TicketSentimentJobs"
+                    SET "LeaseToken" = {replacementLease},
+                        "LeaseExpiresAt" = clock_timestamp() + interval '5 minutes'
+                    WHERE "SupportTicketId" = {ticket.Id};
+                    """);
+            }
+
+            client.ReleaseFirst();
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            Assert.Equal(1, client.CallCount);
+            await using var verify = database.CreateContext();
+            Assert.Empty(await verify.TicketSentiments.ToListAsync());
+            var job = await verify.TicketSentimentJobs.SingleAsync();
+            Assert.Equal(replacementLease, job.LeaseToken);
+        }
+        finally
+        {
+            client.ReleaseFirst();
+            await host.StopAsync();
+        }
+    }
+
+    [PostgresFact]
     public async Task CustomerTicketAndJob_RollBackTogetherWhenOutboxInsertFails()
     {
         var database = await PostgresTestDatabase.CreateRequiredAsync();
@@ -510,6 +594,40 @@ public sealed class TicketSentimentPostgresIntegrationTests
         }
 
         public void Release() => _release.TrySetResult(new BankingAPI.DTOs.AI.SentimentAnalysisResponseDto
+        {
+            Label = "neutral",
+            Confidence = 0.75,
+            ModelName = "synthetic-model",
+            ModelVersion = "test"
+        });
+    }
+
+    private sealed class FirstResponseThenBlockSentimentClient : ISentimentAnalysisClient
+    {
+        private readonly TaskCompletionSource<BankingAPI.DTOs.AI.SentimentAnalysisResponseDto> _firstResponse =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _callCount;
+
+        public int CallCount => Volatile.Read(ref _callCount);
+        public TaskCompletionSource<bool> FirstEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> SecondEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<BankingAPI.DTOs.AI.SentimentAnalysisResponseDto> AnalyzeAsync(
+            string text, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _callCount);
+            if (call == 1)
+            {
+                FirstEntered.TrySetResult(true);
+                return await _firstResponse.Task.WaitAsync(cancellationToken);
+            }
+
+            SecondEntered.TrySetResult(true);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("The blocked test request was unexpectedly released.");
+        }
+
+        public void ReleaseFirst() => _firstResponse.TrySetResult(new BankingAPI.DTOs.AI.SentimentAnalysisResponseDto
         {
             Label = "neutral",
             Confidence = 0.75,
