@@ -202,14 +202,18 @@ public class OfficerTicketsController : ControllerBase
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return Ok(result);
         }
-        catch (AiTicketServiceException exception)
+        catch (AiTicketServiceException exception) when (!cancellationToken.IsCancellationRequested)
         {
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
                 workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return StatusCode(exception.StatusCode, new { message = exception.Message });
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            await ReleaseCancelledManualStepAsync(workflow.Id, "Nba", nbaToken.Value);
+            throw;
+        }
         catch
         {
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
@@ -281,14 +285,18 @@ public class OfficerTicketsController : ControllerBase
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return Ok(new AiGeneratedTextResponseDto { Result = result });
         }
-        catch (AiTicketServiceException exception)
+        catch (AiTicketServiceException exception) when (!cancellationToken.IsCancellationRequested)
         {
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
                 workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
             return StatusCode(exception.StatusCode, new { message = exception.Message });
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            await ReleaseCancelledManualStepAsync(workflow.Id, step, stepToken.Value);
+            throw;
+        }
         catch
         {
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
@@ -306,6 +314,24 @@ public class OfficerTicketsController : ControllerBase
         _db.TicketAiWorkflows.Add(workflow);
         await _db.SaveChangesAsync(cancellationToken);
         return workflow;
+    }
+
+    private async Task ReleaseCancelledManualStepAsync(long workflowId, string step, Guid token)
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            if (await TicketAiWorkflowCoordinator.ReleaseManualStepAsync(
+                    _db, workflowId, step, token, cleanup.Token))
+            {
+                await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(
+                    _db, workflowId, cleanup.Token);
+            }
+        }
+        catch (Exception)
+        {
+            // The lease expires and can be reclaimed if this bounded cleanup cannot reach the database.
+        }
     }
 
     // Get one assigned ticket

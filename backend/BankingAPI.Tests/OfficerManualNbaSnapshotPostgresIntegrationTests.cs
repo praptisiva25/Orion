@@ -15,6 +15,94 @@ namespace BankingAPI.Tests;
 public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
 {
     [PostgresFact]
+    public async Task ManualSummaryCancellation_ReleasesItsLeaseAndPreservesCompletedOutput()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var (ticket, officerId) = await CreateAssignedTicketAsync(database, sentimentSequence: 0);
+        const string savedSummary = "Previously completed summary.";
+        await using (var seed = database.CreateContext())
+        {
+            seed.TicketAiWorkflows.Add(new TicketAiWorkflow
+            {
+                SupportTicketId = ticket.Id,
+                Status = "Completed",
+                SummaryStatus = "Completed",
+                SummaryVersion = 1,
+                Summary = savedSummary,
+                SuggestedResponseStatus = "NotRequested",
+                NbaStatus = "NotRequested",
+                CompletedAt = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var ai = new BlockingSummaryService();
+        await using var controllerDb = database.CreateContext();
+        var controller = CreateOfficerController(controllerDb, officerId, ai);
+        using var cancellation = new CancellationTokenSource();
+        var generation = controller.GenerateAiSummary(ticket.Id, cancellation.Token);
+        await ai.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => generation);
+
+        await using var verify = database.CreateContext();
+        var result = await verify.TicketAiWorkflows.AsNoTracking().SingleAsync(item => item.SupportTicketId == ticket.Id);
+        Assert.Null(result.ActiveStep);
+        Assert.Null(result.ActiveStepLeaseToken);
+        Assert.Null(result.ActiveStepLeaseExpiresAt);
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal("Completed", result.SummaryStatus);
+        Assert.Equal(savedSummary, result.Summary);
+        Assert.Equal(1, result.SummaryVersion);
+    }
+
+    [PostgresFact]
+    public async Task ManualNbaCancellation_ReleasesItsLeaseAndPreservesCompletedOutput()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var (ticket, officerId) = await CreateAssignedTicketAsync(database, sentimentSequence: 0);
+        const string savedRecommendations = "{\"recommendation_mode\":\"general_guidance\",\"evidence_available\":false,\"recommendations\":[],\"disclaimer\":null,\"advisory_only\":true}";
+        await using (var seed = database.CreateContext())
+        {
+            seed.TicketAiWorkflows.Add(new TicketAiWorkflow
+            {
+                SupportTicketId = ticket.Id,
+                Status = "Completed",
+                NbaStatus = "Completed",
+                NbaVersion = 1,
+                NbaRecommendationsJson = savedRecommendations,
+                SuggestedResponseStatus = "NotRequested",
+                SummaryStatus = "NotRequested",
+                CompletedAt = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var ai = new BlockingNbaService();
+        await using var controllerDb = database.CreateContext();
+        var controller = CreateOfficerController(controllerDb, officerId, ai);
+        using var cancellation = new CancellationTokenSource();
+        var generation = controller.GenerateNextBestAction(ticket.Id, cancellation.Token);
+        await ai.CapturedRequest.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => generation);
+
+        await using var verify = database.CreateContext();
+        var result = await verify.TicketAiWorkflows.AsNoTracking().SingleAsync(item => item.SupportTicketId == ticket.Id);
+        Assert.Null(result.ActiveStep);
+        Assert.Null(result.ActiveStepLeaseToken);
+        Assert.Null(result.ActiveStepLeaseExpiresAt);
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal("Completed", result.NbaStatus);
+        Assert.Equal(savedRecommendations, result.NbaRecommendationsJson);
+        Assert.Equal(1, result.NbaVersion);
+    }
+
+    [PostgresFact]
     public async Task NewMessageDuringGeneration_DoesNotChangeCapturedMessagesOrSentiment()
     {
         var database = await PostgresTestDatabase.CreateRequiredAsync();
@@ -175,7 +263,7 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
             });
         }
 
-        public Task<string> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+        public virtual Task<string> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<string> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
@@ -197,5 +285,18 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
         }
 
         public void Release() => _release.TrySetResult(true);
+    }
+
+    private sealed class BlockingSummaryService : CapturingNbaService
+    {
+        public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async Task<string> GenerateSummaryAsync(
+            AiTicketContextRequestDto ticket, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult(true);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return "unreachable";
+        }
     }
 }

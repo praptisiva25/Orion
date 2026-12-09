@@ -1,12 +1,17 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import OfficerShell from "@/components/officer/OfficerShell";
 import NextBestActionPanel from "@/components/officer/NextBestActionPanel";
-import { bankingApi } from "@/lib/api";
+import { ApiError, bankingApi } from "@/lib/api";
 import { loadNbaSourceContext, saveNbaSourceContext } from "@/lib/nbaSourceContext";
+import { mapPersistedAiResults } from "@/lib/officerTicketAiResults.mjs";
 import type { NextBestActionResponse, SupportTicket, TicketMessage } from "@/types/banking";
+
+function isAbortError(error: unknown) {
+  return error instanceof Error && error.name === "AbortError";
+}
 
 export default function OfficerTicketsPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -32,14 +37,76 @@ export default function OfficerTicketsPage() {
   const [summaryError, setSummaryError] = useState("");
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
+  const [persistedSuggestedResponse, setPersistedSuggestedResponse] = useState("");
   const [suggestionApplied, setSuggestionApplied] = useState(false);
   const [nextBestAction, setNextBestAction] = useState<NextBestActionResponse | null>(null);
   const [nextBestActionLoading, setNextBestActionLoading] = useState(false);
   const [nextBestActionError, setNextBestActionError] = useState("");
+  const [manualGenerationBusy, setManualGenerationBusy] = useState(false);
   const [focusedNbaRecommendationIndex, setFocusedNbaRecommendationIndex] = useState<number | null>(null);
   const selectedTicketIdRef = useRef<number | null>(null);
   const latestDraftRef = useRef("");
   const restoredRecommendationRef = useRef(false);
+  const manualGenerationControllersRef = useRef(new Map<string, AbortController>());
+  const ticketDetailsAbortControllerRef = useRef<AbortController | null>(null);
+
+  function beginManualGeneration(kind: string): AbortController | null {
+    if (manualGenerationControllersRef.current.size > 0) return null;
+    const controller = new AbortController();
+    manualGenerationControllersRef.current.set(kind, controller);
+    setManualGenerationBusy(true);
+    return controller;
+  }
+
+  function finishManualGeneration(kind: string, controller: AbortController) {
+    if (manualGenerationControllersRef.current.get(kind) !== controller) return;
+    manualGenerationControllersRef.current.delete(kind);
+    if (manualGenerationControllersRef.current.size === 0) setManualGenerationBusy(false);
+  }
+
+  const abortManualGenerations = useCallback((resetLoading: boolean) => {
+    for (const controller of manualGenerationControllersRef.current.values()) controller.abort();
+    manualGenerationControllersRef.current.clear();
+    if (resetLoading) {
+      setManualGenerationBusy(false);
+      setSummaryLoading(false);
+      setSuggestionLoading(false);
+      setNextBestActionLoading(false);
+    }
+  }, []);
+
+  const loadPersistedAiResults = useCallback(async (ticketId: number, signal: AbortSignal) => {
+    try {
+      const result = await bankingApi.getOfficerTicketAiResults(ticketId, signal);
+      if (signal.aborted || selectedTicketIdRef.current !== ticketId) return;
+      const persisted = mapPersistedAiResults(result);
+      setAiSummary(persisted.summary);
+      setPersistedSuggestedResponse(persisted.suggestedResponse);
+      if (persisted.nextBestAction) {
+        setNextBestActionError("");
+        setNextBestAction(persisted.nextBestAction);
+        saveNbaSourceContext(ticketId, persisted.nextBestAction);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return;
+      if (!signal.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
+        setError(err instanceof Error ? err.message : "Unable to load saved AI results.");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      abortManualGenerations(true);
+      ticketDetailsAbortControllerRef.current?.abort();
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.removeEventListener("pagehide", handlePageHide);
+      abortManualGenerations(false);
+      ticketDetailsAbortControllerRef.current?.abort();
+    };
+  }, [abortManualGenerations]);
 
   async function loadTickets() {
     const data = view === "active" ? await bankingApi.getOfficerTickets() : await bankingApi.getOfficerTicketHistory({ status: filter, priority, fromDate, toDate });
@@ -73,12 +140,14 @@ export default function OfficerTicketsPage() {
 
     restoredRecommendationRef.current = true;
     selectedTicketIdRef.current = ticketId;
+    const detailsController = new AbortController();
+    ticketDetailsAbortControllerRef.current = detailsController;
 
     void (async () => {
       try {
         setConversationLoading(true);
-        const ticket = await bankingApi.getOfficerTicket(ticketId);
-        if (selectedTicketIdRef.current !== ticketId) return;
+        const ticket = await bankingApi.getOfficerTicket(ticketId, detailsController.signal);
+        if (detailsController.signal.aborted || selectedTicketIdRef.current !== ticketId) return;
 
         setSelected(ticket);
         setNewStatus(ticket.status);
@@ -91,17 +160,20 @@ export default function OfficerTicketsPage() {
           setNextBestActionError("This recommendation context has expired. Generate recommendations again to review its sources.");
         }
 
-        const ticketMessages = await bankingApi.getOfficerTicketMessages(ticketId);
-        if (selectedTicketIdRef.current === ticketId) setMessages(ticketMessages);
+        const [ticketMessages] = await Promise.all([
+          bankingApi.getOfficerTicketMessages(ticketId, detailsController.signal),
+          loadPersistedAiResults(ticketId, detailsController.signal),
+        ]);
+        if (!detailsController.signal.aborted && selectedTicketIdRef.current === ticketId) setMessages(ticketMessages);
       } catch {
-        if (selectedTicketIdRef.current === ticketId) {
+        if (!detailsController.signal.aborted && selectedTicketIdRef.current === ticketId) {
           setError("Unable to reopen this assigned ticket. Refresh the ticket list and try again.");
         }
       } finally {
         if (selectedTicketIdRef.current === ticketId) setConversationLoading(false);
       }
     })();
-  }, []);
+  }, [loadPersistedAiResults]);
 
   useEffect(() => {
     if (!selected || focusedNbaRecommendationIndex === null) return;
@@ -109,13 +181,13 @@ export default function OfficerTicketsPage() {
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [selected, nextBestAction, focusedNbaRecommendationIndex]);
 
-  async function loadConversation(ticketId: number) {
+  async function loadConversation(ticketId: number, signal?: AbortSignal) {
     setConversationLoading(true);
     try {
-      const data = await bankingApi.getOfficerTicketMessages(ticketId);
-      if (selectedTicketIdRef.current === ticketId) setMessages(data);
+      const data = await bankingApi.getOfficerTicketMessages(ticketId, signal);
+      if (!signal?.aborted && selectedTicketIdRef.current === ticketId) setMessages(data);
     } catch (err) {
-      if (selectedTicketIdRef.current === ticketId) {
+      if (!signal?.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
         setError(err instanceof Error ? err.message : "Unable to load messages.");
       }
     } finally {
@@ -124,11 +196,16 @@ export default function OfficerTicketsPage() {
   }
 
   async function openTicket(id: number) {
+    abortManualGenerations(true);
+    ticketDetailsAbortControllerRef.current?.abort();
+    const detailsController = new AbortController();
+    ticketDetailsAbortControllerRef.current = detailsController;
     selectedTicketIdRef.current = id;
     setAiSummary("");
     setSummaryError("");
     setSummaryLoading(false);
     setSuggestionError("");
+    setPersistedSuggestedResponse("");
     setSuggestionLoading(false);
     setSuggestionApplied(false);
     setNextBestAction(null);
@@ -142,17 +219,20 @@ export default function OfficerTicketsPage() {
     setSelected(null);
 
     try {
-      const ticket = await bankingApi.getOfficerTicket(id);
-      if (selectedTicketIdRef.current !== id) return;
+      const ticket = await bankingApi.getOfficerTicket(id, detailsController.signal);
+      if (detailsController.signal.aborted || selectedTicketIdRef.current !== id) return;
       setSelected(ticket);
       const savedDraft = draftsByTicket[id] ?? "";
       setDraft(savedDraft);
       latestDraftRef.current = savedDraft;
       setSuggestionApplied(aiDraftsByTicket[id] ?? false);
       setNewStatus(ticket.status);
-      await loadConversation(id);
+      await Promise.all([
+        loadConversation(id, detailsController.signal),
+        loadPersistedAiResults(id, detailsController.signal),
+      ]);
     } catch (err) {
-      if (selectedTicketIdRef.current === id) {
+      if (!detailsController.signal.aborted && selectedTicketIdRef.current === id) {
         setError(err instanceof Error ? err.message : "Unable to load ticket.");
         setConversationLoading(false);
       }
@@ -161,10 +241,14 @@ export default function OfficerTicketsPage() {
 
   function closeTicketDetails() {
     selectedTicketIdRef.current = null;
+    abortManualGenerations(true);
+    ticketDetailsAbortControllerRef.current?.abort();
+    ticketDetailsAbortControllerRef.current = null;
     setSelected(null);
     setAiSummary("");
     setSummaryError("");
     setSuggestionError("");
+    setPersistedSuggestedResponse("");
     setSuggestionApplied(false);
     setNextBestAction(null);
     setFocusedNbaRecommendationIndex(null);
@@ -176,54 +260,61 @@ export default function OfficerTicketsPage() {
   }
 
   async function generateAiSummary() {
-    if (!selected) return;
+    if (!selected || manualGenerationControllersRef.current.size > 0) return;
     const ticketId = selected.id;
-    setAiSummary("");
+    const controller = beginManualGeneration("Summary");
+    if (!controller) return;
     setSummaryError("");
     setSummaryLoading(true);
     try {
-      const response = await bankingApi.generateOfficerTicketSummary(ticketId);
-      if (selectedTicketIdRef.current === ticketId) setAiSummary(response.result);
+      const response = await bankingApi.generateOfficerTicketSummary(ticketId, controller.signal);
+      if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) setAiSummary(response.result);
     } catch (err) {
-      if (selectedTicketIdRef.current === ticketId) {
+      if (!controller.signal.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
         setSummaryError(err instanceof Error ? err.message : "Unable to generate the AI summary.");
       }
     } finally {
+      finishManualGeneration("Summary", controller);
       if (selectedTicketIdRef.current === ticketId) setSummaryLoading(false);
     }
   }
 
   async function generateNextBestAction() {
-    if (!selected) return;
+    if (!selected || manualGenerationControllersRef.current.size > 0) return;
     const ticketId = selected.id;
-    setNextBestAction(null);
+    const controller = beginManualGeneration("Nba");
+    if (!controller) return;
     setNextBestActionError("");
     setNextBestActionLoading(true);
     try {
-      const response = await bankingApi.generateOfficerTicketNextBestAction(ticketId);
-      if (selectedTicketIdRef.current === ticketId) {
+      const response = await bankingApi.generateOfficerTicketNextBestAction(ticketId, controller.signal);
+      if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) {
         setNextBestAction(response);
         saveNbaSourceContext(ticketId, response);
         setFocusedNbaRecommendationIndex(null);
       }
     } catch (err) {
-      if (selectedTicketIdRef.current === ticketId) {
+      if (!controller.signal.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
         setNextBestActionError(err instanceof Error ? err.message : "Unable to generate Next Best Action recommendations.");
       }
     } finally {
+      finishManualGeneration("Nba", controller);
       if (selectedTicketIdRef.current === ticketId) setNextBestActionLoading(false);
     }
   }
 
   async function suggestResponse() {
-    if (!selected || selected.status.toLowerCase() === "closed") return;
+    if (!selected || selected.status.toLowerCase() === "closed" || manualGenerationControllersRef.current.size > 0) return;
     const ticketId = selected.id;
+    const controller = beginManualGeneration("SuggestedResponse");
+    if (!controller) return;
     const draftAtRequest = latestDraftRef.current;
     setSuggestionError("");
     setSuggestionLoading(true);
     try {
-      const response = await bankingApi.generateOfficerSuggestedResponse(ticketId);
-      if (selectedTicketIdRef.current === ticketId) {
+      const response = await bankingApi.generateOfficerSuggestedResponse(ticketId, controller.signal);
+      if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) {
+        setPersistedSuggestedResponse(response.result);
         if (latestDraftRef.current === draftAtRequest) {
           setDraft(response.result);
           latestDraftRef.current = response.result;
@@ -235,10 +326,11 @@ export default function OfficerTicketsPage() {
         }
       }
     } catch (err) {
-      if (selectedTicketIdRef.current === ticketId) {
+      if (!controller.signal.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
         setSuggestionError(err instanceof Error ? err.message : "Unable to generate a suggested response.");
       }
     } finally {
+      finishManualGeneration("SuggestedResponse", controller);
       if (selectedTicketIdRef.current === ticketId) setSuggestionLoading(false);
     }
   }
@@ -447,6 +539,7 @@ export default function OfficerTicketsPage() {
                 result={nextBestAction}
                 loading={nextBestActionLoading}
                 error={nextBestActionError}
+                disabled={manualGenerationBusy}
                 onRefresh={generateNextBestAction}
                 focusedRecommendationIndex={focusedNbaRecommendationIndex}
               />
@@ -461,7 +554,7 @@ export default function OfficerTicketsPage() {
                     </div>
                     <button
                       onClick={generateAiSummary}
-                      disabled={summaryLoading}
+                      disabled={summaryLoading || manualGenerationBusy}
                       className="rounded-lg bg-[#172C46] px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
                     >
                       {summaryLoading ? "Generating summary..." : summaryError ? "Retry summary" : aiSummary ? "Regenerate summary" : "Generate AI Summary"}
@@ -470,6 +563,27 @@ export default function OfficerTicketsPage() {
                   {summaryLoading && <p className="mt-3 text-sm text-slate-500" role="status">Generating an AI summary...</p>}
                   {summaryError && <p className="mt-3 text-sm text-red-700" role="alert">{summaryError}</p>}
                   {aiSummary && <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{aiSummary}</p>}
+                  {persistedSuggestedResponse && (
+                    <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
+                      <p className="text-xs font-semibold text-slate-500">Saved AI suggestion</p>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">{persistedSuggestedResponse}</p>
+                      {draft !== persistedSuggestedResponse && (
+                        <button
+                          onClick={() => {
+                            setDraft(persistedSuggestedResponse);
+                            latestDraftRef.current = persistedSuggestedResponse;
+                            setDraftsByTicket((previous) => ({ ...previous, [selected.id]: persistedSuggestedResponse }));
+                            setAiDraftsByTicket((previous) => ({ ...previous, [selected.id]: true }));
+                            setSuggestionApplied(true);
+                          }}
+                          disabled={selectedTicketIsClosed}
+                          className="mt-2 text-xs font-semibold text-[#345B4A] underline underline-offset-2 disabled:opacity-50"
+                        >
+                          Use saved suggestion
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {!summaryLoading && !summaryError && !aiSummary && <p className="mt-3 text-sm text-slate-400">Generate a summary when you need one.</p>}
                 </article>
 
@@ -483,7 +597,7 @@ export default function OfficerTicketsPage() {
                     </div>
                     <button
                       onClick={suggestResponse}
-                      disabled={suggestionLoading || selectedTicketIsClosed}
+                      disabled={suggestionLoading || selectedTicketIsClosed || manualGenerationBusy}
                       className="rounded-lg border border-[#456B58] px-3 py-2 text-xs font-medium text-[#345B4A] disabled:opacity-50"
                     >
                       {suggestionLoading ? "Generating suggestion..." : suggestionError ? "Retry suggestion" : draft.trim() ? "Replace draft with suggestion" : "Suggest Response"}

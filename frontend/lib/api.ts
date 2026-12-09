@@ -21,6 +21,7 @@ import type {
   AdminSentimentTrends,
   AdminTicketSentimentInsightsPage,
   NextBestActionResponse,
+  TicketAiWorkflowResponse,
 } from "@/types/banking";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -273,17 +274,20 @@ export const bankingApi = {
         return apiRequest<SupportTicket[]>(`/api/officer/tickets/history${params.size ? `?${params}` : ""}`);
     },
 
-    getOfficerTicket: (id: number) =>
-        apiRequest<SupportTicket>(`/api/officer/tickets/${id}`),
+    getOfficerTicket: (id: number, signal?: AbortSignal) =>
+        apiRequest<SupportTicket>(`/api/officer/tickets/${id}`, { signal }),
 
-    generateOfficerTicketSummary: (id: number) =>
-        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/ai-summary`, { method: "POST" }),
+    getOfficerTicketAiResults: (id: number, signal?: AbortSignal) =>
+        apiRequest<TicketAiWorkflowResponse>(`/api/tickets/${id}/ai-results`, { signal }),
 
-    generateOfficerSuggestedResponse: (id: number) =>
-        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/suggested-response`, { method: "POST" }),
+    generateOfficerTicketSummary: (id: number, signal?: AbortSignal) =>
+        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/ai-summary`, { method: "POST", signal }),
 
-  generateOfficerTicketNextBestAction: (id: number) =>
-    apiRequest<NextBestActionResponse>(`/api/officer/tickets/${id}/next-best-action`, { method: "POST" }),
+    generateOfficerSuggestedResponse: (id: number, signal?: AbortSignal) =>
+        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/suggested-response`, { method: "POST", signal }),
+
+  generateOfficerTicketNextBestAction: (id: number, signal?: AbortSignal) =>
+    apiRequest<NextBestActionResponse>(`/api/officer/tickets/${id}/next-best-action`, { method: "POST", signal }),
     
     updateOfficerTicketStatus: (
         id: number,
@@ -349,9 +353,10 @@ export const bankingApi = {
             }
         ),
         
-    getOfficerTicketMessages: (ticketId: number) =>
+    getOfficerTicketMessages: (ticketId: number, signal?: AbortSignal) =>
         apiRequest<TicketMessage[]>(
-            `/api/officer/tickets/${ticketId}/messages`
+            `/api/officer/tickets/${ticketId}/messages`,
+            { signal }
         ),
         
     sendOfficerTicketMessage: (ticketId: number, message: string) =>

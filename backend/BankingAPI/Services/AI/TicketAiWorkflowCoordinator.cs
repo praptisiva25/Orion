@@ -19,56 +19,75 @@ public static class TicketAiWorkflowCoordinator
         CancellationToken cancellationToken)
     {
         var token = Guid.NewGuid();
-        var now = DateTime.UtcNow;
-        var query = db.TicketAiWorkflows.Where(workflow => workflow.Id == workflowId &&
-            (workflow.ActiveStep == null || workflow.ActiveStepLeaseExpiresAt < now));
-        if (manual)
-            query = query.Where(workflow => workflow.LeaseToken == null || workflow.LeaseExpiresAt < now);
-        else
-            query = query.Where(workflow => workflow.LeaseToken == workerLease &&
-                workflow.LeaseExpiresAt > now && workflow.Status == "Processing");
-
-        int affected = step switch
+        var affected = step switch
         {
-            "Summary" => await query.Where(workflow => manual ||
-                    (workflow.SummaryStatus == "Pending" && workflow.SummaryAttempts < MaxStepAttempts))
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(workflow => workflow.ActiveStep, step)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseToken, token)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseExpiresAt, now.AddSeconds(leaseSeconds))
-                    .SetProperty(workflow => workflow.ActiveStepPriorStatus, workflow => workflow.SummaryStatus)
-                    .SetProperty(workflow => workflow.LeaseToken, workflow => manual ? null : workflow.LeaseToken)
-                    .SetProperty(workflow => workflow.LeaseExpiresAt, workflow => manual ? null : workflow.LeaseExpiresAt)
-                    .SetProperty(workflow => workflow.Status, workflow => manual && workflow.Status == "Processing" ? "Pending" : workflow.Status)
-                    .SetProperty(workflow => workflow.SummaryAttempts,
-                        workflow => manual ? workflow.SummaryAttempts : workflow.SummaryAttempts + 1), cancellationToken),
-            "SuggestedResponse" => await query.Where(workflow => manual ||
-                    (workflow.SuggestedResponseStatus == "Pending" && workflow.SuggestedResponseAttempts < MaxStepAttempts))
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(workflow => workflow.ActiveStep, step)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseToken, token)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseExpiresAt, now.AddSeconds(leaseSeconds))
-                    .SetProperty(workflow => workflow.ActiveStepPriorStatus, workflow => workflow.SuggestedResponseStatus)
-                    .SetProperty(workflow => workflow.LeaseToken, workflow => manual ? null : workflow.LeaseToken)
-                    .SetProperty(workflow => workflow.LeaseExpiresAt, workflow => manual ? null : workflow.LeaseExpiresAt)
-                    .SetProperty(workflow => workflow.Status, workflow => manual && workflow.Status == "Processing" ? "Pending" : workflow.Status)
-                    .SetProperty(workflow => workflow.SuggestedResponseAttempts,
-                        workflow => manual ? workflow.SuggestedResponseAttempts : workflow.SuggestedResponseAttempts + 1), cancellationToken),
-            "Nba" => await query.Where(workflow => manual ||
-                    (workflow.NbaStatus == "Pending" && workflow.NbaAttempts < MaxStepAttempts))
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(workflow => workflow.ActiveStep, step)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseToken, token)
-                    .SetProperty(workflow => workflow.ActiveStepLeaseExpiresAt, now.AddSeconds(leaseSeconds))
-                    .SetProperty(workflow => workflow.ActiveStepPriorStatus, workflow => workflow.NbaStatus)
-                    .SetProperty(workflow => workflow.LeaseToken, workflow => manual ? null : workflow.LeaseToken)
-                    .SetProperty(workflow => workflow.LeaseExpiresAt, workflow => manual ? null : workflow.LeaseExpiresAt)
-                    .SetProperty(workflow => workflow.Status, workflow => manual && workflow.Status == "Processing" ? "Pending" : workflow.Status)
-                    .SetProperty(workflow => workflow.NbaAttempts,
-                        workflow => manual ? workflow.NbaAttempts : workflow.NbaAttempts + 1), cancellationToken),
+            "Summary" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "TicketAiWorkflows"
+                SET "ActiveStep" = {step}, "ActiveStepLeaseToken" = {token},
+                    "ActiveStepLeaseExpiresAt" = clock_timestamp() + make_interval(secs => {leaseSeconds}),
+                    "ActiveStepPriorStatus" = "SummaryStatus",
+                    "LeaseToken" = CASE WHEN {manual} THEN NULL ELSE "LeaseToken" END,
+                    "LeaseExpiresAt" = CASE WHEN {manual} THEN NULL ELSE "LeaseExpiresAt" END,
+                    "Status" = CASE WHEN {manual} AND "Status" = 'Processing' THEN 'Pending' ELSE "Status" END,
+                    "SummaryAttempts" = CASE WHEN {manual} THEN "SummaryAttempts" ELSE "SummaryAttempts" + 1 END
+                WHERE "Id" = {workflowId}
+                  AND ("ActiveStep" IS NULL OR "ActiveStepLeaseExpiresAt" < clock_timestamp())
+                  AND (({manual} AND ("LeaseToken" IS NULL OR "LeaseExpiresAt" < clock_timestamp())) OR
+                       (NOT {manual} AND "LeaseToken" = {workerLease} AND "LeaseExpiresAt" > clock_timestamp() AND "Status" = 'Processing'))
+                  AND ({manual} OR ("SummaryStatus" = 'Pending' AND "SummaryAttempts" < {MaxStepAttempts}));
+                """, cancellationToken),
+            "SuggestedResponse" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "TicketAiWorkflows"
+                SET "ActiveStep" = {step}, "ActiveStepLeaseToken" = {token},
+                    "ActiveStepLeaseExpiresAt" = clock_timestamp() + make_interval(secs => {leaseSeconds}),
+                    "ActiveStepPriorStatus" = "SuggestedResponseStatus",
+                    "LeaseToken" = CASE WHEN {manual} THEN NULL ELSE "LeaseToken" END,
+                    "LeaseExpiresAt" = CASE WHEN {manual} THEN NULL ELSE "LeaseExpiresAt" END,
+                    "Status" = CASE WHEN {manual} AND "Status" = 'Processing' THEN 'Pending' ELSE "Status" END,
+                    "SuggestedResponseAttempts" = CASE WHEN {manual} THEN "SuggestedResponseAttempts" ELSE "SuggestedResponseAttempts" + 1 END
+                WHERE "Id" = {workflowId}
+                  AND ("ActiveStep" IS NULL OR "ActiveStepLeaseExpiresAt" < clock_timestamp())
+                  AND (({manual} AND ("LeaseToken" IS NULL OR "LeaseExpiresAt" < clock_timestamp())) OR
+                       (NOT {manual} AND "LeaseToken" = {workerLease} AND "LeaseExpiresAt" > clock_timestamp() AND "Status" = 'Processing'))
+                  AND ({manual} OR ("SuggestedResponseStatus" = 'Pending' AND "SuggestedResponseAttempts" < {MaxStepAttempts}));
+                """, cancellationToken),
+            "Nba" => await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE "TicketAiWorkflows"
+                SET "ActiveStep" = {step}, "ActiveStepLeaseToken" = {token},
+                    "ActiveStepLeaseExpiresAt" = clock_timestamp() + make_interval(secs => {leaseSeconds}),
+                    "ActiveStepPriorStatus" = "NbaStatus",
+                    "LeaseToken" = CASE WHEN {manual} THEN NULL ELSE "LeaseToken" END,
+                    "LeaseExpiresAt" = CASE WHEN {manual} THEN NULL ELSE "LeaseExpiresAt" END,
+                    "Status" = CASE WHEN {manual} AND "Status" = 'Processing' THEN 'Pending' ELSE "Status" END,
+                    "NbaAttempts" = CASE WHEN {manual} THEN "NbaAttempts" ELSE "NbaAttempts" + 1 END
+                WHERE "Id" = {workflowId}
+                  AND ("ActiveStep" IS NULL OR "ActiveStepLeaseExpiresAt" < clock_timestamp())
+                  AND (({manual} AND ("LeaseToken" IS NULL OR "LeaseExpiresAt" < clock_timestamp())) OR
+                       (NOT {manual} AND "LeaseToken" = {workerLease} AND "LeaseExpiresAt" > clock_timestamp() AND "Status" = 'Processing'))
+                  AND ({manual} OR ("NbaStatus" = 'Pending' AND "NbaAttempts" < {MaxStepAttempts}));
+                """, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
         return affected == 1 ? token : null;
+    }
+
+    public static async Task<bool> ReleaseManualStepAsync(
+        ApplicationDbContext db,
+        long workflowId,
+        string step,
+        Guid token,
+        CancellationToken cancellationToken)
+    {
+        var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "TicketAiWorkflows"
+            SET "ActiveStep" = NULL, "ActiveStepLeaseToken" = NULL,
+                "ActiveStepLeaseExpiresAt" = NULL, "ActiveStepPriorStatus" = NULL,
+                "UpdatedAt" = clock_timestamp()
+            WHERE "Id" = {workflowId} AND "ActiveStep" = {step}
+              AND "ActiveStepLeaseToken" = {token}
+              AND "LeaseToken" IS NULL AND "LeaseExpiresAt" IS NULL;
+            """, cancellationToken);
+        return affected == 1;
     }
 
     public static async Task<bool> CompleteStepAsync(

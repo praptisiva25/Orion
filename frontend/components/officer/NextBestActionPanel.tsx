@@ -14,6 +14,7 @@ export default function NextBestActionPanel({
   result,
   loading,
   error,
+  disabled = false,
   onRefresh,
   focusedRecommendationIndex,
 }: {
@@ -21,6 +22,7 @@ export default function NextBestActionPanel({
   result: NextBestActionResponse | null;
   loading: boolean;
   error: string;
+  disabled?: boolean;
   onRefresh: () => void;
   focusedRecommendationIndex: number | null;
 }) {
@@ -46,7 +48,7 @@ export default function NextBestActionPanel({
         </div>
         <button
           onClick={onRefresh}
-          disabled={loading}
+          disabled={loading || disabled}
           className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-[#345B4A] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#294A3B] disabled:cursor-wait disabled:opacity-60"
         >
           {loading ? "Generating..." : result ? "Refresh recommendations" : error ? "Retry recommendations" : "Generate recommendations"}
@@ -64,7 +66,7 @@ export default function NextBestActionPanel({
         {!loading && error && (
           <div className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-rose-800" role="alert">{error}</p>
-            <button onClick={onRefresh} className="shrink-0 text-left text-sm font-semibold text-rose-900 underline underline-offset-2">
+            <button onClick={onRefresh} disabled={disabled} className="shrink-0 text-left text-sm font-semibold text-rose-900 underline underline-offset-2 disabled:opacity-50">
               Retry
             </button>
           </div>

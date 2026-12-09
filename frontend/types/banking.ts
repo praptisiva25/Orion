@@ -264,6 +264,17 @@ export interface NextBestActionResponse {
   advisory_only: true;
 }
 
+export interface TicketAiWorkflowResponse {
+  supportTicketId: number;
+  status: string;
+  summaryStatus: string;
+  summary: string | null;
+  suggestedResponseStatus: string;
+  suggestedResponseDraft: string | null;
+  nbaStatus: string;
+  nbaRecommendationsJson: string | null;
+}
+
 export interface CreateTicketMessageRequest {
   message: string;
 }

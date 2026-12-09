@@ -9,6 +9,68 @@ namespace BankingAPI.Tests;
 public sealed class TicketAiWorkflowLeasePostgresIntegrationTests
 {
     [PostgresFact]
+    public async Task ReleaseManualStep_OnlyReleasesOwnedLeaseAndPreservesCompletedOutput()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var workflow = await CreateWorkflowAsync(database, previousSummary: "saved summary", previousVersion: 2);
+        var replacementToken = Guid.NewGuid();
+        await using var db = database.CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "TicketAiWorkflows"
+            SET "Status" = 'Completed', "SummaryStatus" = 'Completed', "ActiveStepPriorStatus" = 'Completed',
+                "LeaseToken" = NULL, "LeaseExpiresAt" = NULL,
+                "ActiveStepLeaseToken" = {replacementToken}, "ActiveStepLeaseExpiresAt" = clock_timestamp() + interval '4 minutes'
+            WHERE "Id" = {workflow.Id};
+            """);
+
+        var releasedByOldOwner = await TicketAiWorkflowCoordinator.ReleaseManualStepAsync(
+            db, workflow.Id, "Summary", workflow.ActiveStepLeaseToken!.Value, CancellationToken.None);
+
+        Assert.False(releasedByOldOwner);
+        var stillOwned = await db.TicketAiWorkflows.AsNoTracking().SingleAsync(item => item.Id == workflow.Id);
+        Assert.Equal(replacementToken, stillOwned.ActiveStepLeaseToken);
+
+        var releasedByOwner = await TicketAiWorkflowCoordinator.ReleaseManualStepAsync(
+            db, workflow.Id, "Summary", replacementToken, CancellationToken.None);
+
+        Assert.True(releasedByOwner);
+        var result = await db.TicketAiWorkflows.AsNoTracking().SingleAsync(item => item.Id == workflow.Id);
+        Assert.Null(result.ActiveStep);
+        Assert.Null(result.ActiveStepLeaseToken);
+        Assert.Equal("Completed", result.SummaryStatus);
+        Assert.Equal("saved summary", result.Summary);
+        Assert.Equal(2, result.SummaryVersion);
+    }
+
+    [PostgresFact]
+    public async Task TryClaimStep_ManualRequestReclaimsExpiredLeaseUsingDatabaseClock()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var workflow = await CreateWorkflowAsync(database, previousSummary: "saved summary", previousVersion: 2);
+        await using var db = database.CreateContext();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE "TicketAiWorkflows"
+            SET "Status" = 'Completed', "SummaryStatus" = 'Completed', "ActiveStepPriorStatus" = 'Completed',
+                "LeaseToken" = NULL, "LeaseExpiresAt" = NULL,
+                "ActiveStepLeaseExpiresAt" = clock_timestamp() - interval '1 second'
+            WHERE "Id" = {workflow.Id};
+            """);
+
+        var replacement = await TicketAiWorkflowCoordinator.TryClaimStepAsync(
+            db, workflow.Id, "Summary", workerLease: null, manual: true, leaseSeconds: 60,
+            CancellationToken.None);
+
+        Assert.NotNull(replacement);
+        var result = await db.TicketAiWorkflows.AsNoTracking().SingleAsync(item => item.Id == workflow.Id);
+        Assert.Equal(replacement, result.ActiveStepLeaseToken);
+        Assert.Equal("Completed", result.SummaryStatus);
+        Assert.Equal("saved summary", result.Summary);
+        Assert.Equal(2, result.SummaryVersion);
+    }
+
+    [PostgresFact]
     public async Task CompleteStep_ValidWorkerAndStepLeasesPersistOutputAndIncrementVersion()
     {
         var database = await PostgresTestDatabase.CreateRequiredAsync();
