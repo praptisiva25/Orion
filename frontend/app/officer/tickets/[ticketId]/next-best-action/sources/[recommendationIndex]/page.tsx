@@ -64,7 +64,7 @@ function NbaSourcesContent() {
     () => recommendation ? uniqueEvidenceReferences(recommendation.evidence_references) : [],
     [recommendation],
   );
-  const recommendationHref = `/officer/tickets?ticketId=${ticketId}&showNba=1&recommendationIndex=${recommendationIndex}`;
+  const recommendationHref = `/officer/tickets/${ticketId}?recommendationIndex=${recommendationIndex}`;
 
   return (
     <OfficerShell

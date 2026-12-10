@@ -1,6 +1,6 @@
 # Local FastAPI ticket AI integration
 
-The ASP.NET Core API calls the separate FastAPI service server-to-server. The browser only calls the authenticated .NET API. The .NET API retains JWT authorization, checks Officer assignment, loads ticket content from PostgreSQL, and does not persist generated results.
+The ASP.NET Core API calls the separate FastAPI service server-to-server. The browser only calls the authenticated .NET API. The .NET API retains JWT authorization, checks Officer assignment, loads ticket content from PostgreSQL, and persists officer-requested AI results.
 
 ## Configure shared internal key
 
@@ -35,6 +35,8 @@ The AI service has a 30-second Groq timeout by default and may make one retry fo
 The backend also calls `POST /v1/sentiment/analyze` with `{ "text": "..." }`. The authenticated FastAPI service returns `label`, `confidence`, `model_name`, and nullable `model_version`. The existing `AiService:BaseUrl` and `INTERNAL_SERVICE_KEY` settings above are shared by the .NET clients. Keep the same internal key configured for FastAPI and .NET; never send it to the browser. The worker uses a three-second idle poll and a maximum of eight attempts.
 
 Customer ticket creation enqueues sentiment for its description, and a customer follow-up enqueues a new analysis for the description plus customer-authored messages up to that event. Officer messages are excluded. The ticket/message and corresponding job are committed together in PostgreSQL. A background worker claims jobs using expiring leases and `FOR UPDATE SKIP LOCKED`, retries transient errors with bounded exponential backoff, and records a historical result once per event. History rows retain their event sequence; reports must select the highest sequence among successful records to identify a ticket's latest successful customer-conversation sentiment. No sentiment result changes ticket priority or status.
+
+Ticket submission does not automatically generate a summary, suggested response, or Next Best Actions. It creates a `NotRequested` AI result record and queues only sentiment analysis. An assigned Officer can request each AI result through the routes below; results are persisted in `TicketAiWorkflows` and returned by the authenticated ticket AI-results endpoint. The background worker processes sentiment jobs only.
 
 Resolution lifecycle supports `Resolved` and `Closed`, and resolved tickets may return to active status. This batch does not enqueue a separate resolution analysis: the latest successful customer-originated event remains the meaningful conversation sentiment across resolve/reopen cycles, while an optional resolution snapshot would need a dedicated, explicitly defined event and should be added separately.
 
@@ -74,6 +76,6 @@ Both FastAPI routes require `Authorization: Bearer <INTERNAL_SERVICE_KEY>`. Thei
 - `POST /api/officer/tickets/{id}/suggested-response`
 - `POST /api/officer/tickets/{id}/next-best-action`
 
-All three use the normal Officer JWT. Only the Officer assigned to the ticket can generate a result. Missing, unassigned, or differently assigned tickets return 404. The ticket AI routes send at most the most recent 100 messages in chronological order to respect FastAPI's request limit. Ticket content and generated results are not logged or saved by the integration.
+All three use the normal Officer JWT. Only the Officer assigned to the ticket can generate a result. Missing, unassigned, or differently assigned tickets return 404. The ticket AI routes send at most the most recent 100 messages in chronological order to respect FastAPI's request limit. Ticket content and generated results are not logged.
 
 The Next Best Action endpoint sends ticket ID, subject, description, status, priority, the latest 100 **customer-authored messages only** in chronological order, and the latest successful sentiment (when available). It calls the authenticated FastAPI `POST /v1/nba/recommendations` route using the same internal service key. The response is either `knowledge_backed` with server-constructed references to retrieved approved passages, or `general_guidance` with its mandatory disclaimer and no citations. Every recommendation requires Officer review and separates source-supported guidance from additional suggestions. It does not execute actions or send customer messages. The FastAPI service does not forward the ticket ID to Groq.

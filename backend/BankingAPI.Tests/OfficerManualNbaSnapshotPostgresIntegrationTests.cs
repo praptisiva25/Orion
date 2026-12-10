@@ -15,6 +15,30 @@ namespace BankingAPI.Tests;
 public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
 {
     [PostgresFact]
+    public async Task ManualGenerationEndpoints_PersistOnlyOfficerRequestedResults()
+    {
+        var database = await PostgresTestDatabase.CreateRequiredAsync();
+        await using var dbLease = database;
+        var (ticket, officerId) = await CreateAssignedTicketAsync(database, sentimentSequence: 0);
+        await using var controllerDb = database.CreateContext();
+        var controller = CreateOfficerController(controllerDb, officerId, new ImmediateAiService());
+
+        Assert.IsType<OkObjectResult>(await controller.GenerateAiSummary(ticket.Id, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await controller.GenerateSuggestedResponse(ticket.Id, CancellationToken.None));
+        Assert.IsType<OkObjectResult>(await controller.GenerateNextBestAction(ticket.Id, CancellationToken.None));
+
+        await using var verify = database.CreateContext();
+        var workflow = await verify.TicketAiWorkflows.AsNoTracking()
+            .SingleAsync(item => item.SupportTicketId == ticket.Id);
+        Assert.Equal("Completed", workflow.SummaryStatus);
+        Assert.Equal("Officer requested summary.", workflow.Summary);
+        Assert.Equal("Completed", workflow.SuggestedResponseStatus);
+        Assert.Equal("Officer requested response.", workflow.SuggestedResponseDraft);
+        Assert.Equal("Completed", workflow.NbaStatus);
+        Assert.Contains("Review the reported details", workflow.NbaRecommendationsJson);
+    }
+
+    [PostgresFact]
     public async Task ManualSummaryCancellation_ReleasesItsLeaseAndPreservesCompletedOutput()
     {
         var database = await PostgresTestDatabase.CreateRequiredAsync();
@@ -298,5 +322,32 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return "unreachable";
         }
+    }
+
+    private sealed class ImmediateAiService : IAiTicketService
+    {
+        public Task<string> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+            Task.FromResult("Officer requested summary.");
+
+        public Task<string> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+            Task.FromResult("Officer requested response.");
+
+        public Task<AiNextBestActionResponseDto> GenerateNextBestActionAsync(
+            AiNextBestActionRequestDto ticket, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiNextBestActionResponseDto
+            {
+                RecommendationMode = "general_guidance",
+                AdvisoryOnly = true,
+                Recommendations =
+                [
+                    new AiNextBestActionRecommendationDto
+                    {
+                        Title = "Review the reported details",
+                        Rationale = "The customer report needs officer review.",
+                        SuggestedActions = ["Review the available ticket information."],
+                        RequiresOfficerReview = true
+                    }
+                ]
+            });
     }
 }

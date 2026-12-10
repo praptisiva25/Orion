@@ -12,7 +12,7 @@ public sealed class NextBestActionClientTests
     private const string InternalKey = "synthetic-internal-test-key-123456789";
 
     [Fact]
-    public async Task GenerateNextBestActionAsync_UsesProtectedContractAndValidatesResponse()
+    public async Task GenerateNextBestActionAsync_UsesProtectedContractAndAcceptsNonEmptySuggestedActions()
     {
         var handler = new StubHandler(async request =>
         {
@@ -37,6 +37,66 @@ public sealed class NextBestActionClientTests
         Assert.Equal("Review the ATM report", recommendation.Title);
         Assert.True(recommendation.RequiresOfficerReview);
         Assert.Empty(recommendation.EvidenceReferences);
+        Assert.NotEmpty(recommendation.SuggestedActions);
+    }
+
+    [Fact]
+    public async Task GenerateNextBestActionAsync_AcceptsEmptySuggestedActions()
+    {
+        var responseWithNoActions = SuccessResponse.Replace(
+            "\"suggested_actions\":[\"Review the reported transaction details through the authorized support process.\"]",
+            "\"suggested_actions\":[]",
+            StringComparison.Ordinal);
+        var service = CreateClient(new StubHandler(_ => Task.FromResult(JsonResponse(responseWithNoActions))));
+
+        var result = await service.GenerateNextBestActionAsync(Request(), CancellationToken.None);
+
+        Assert.Empty(Assert.Single(result.Recommendations).SuggestedActions);
+    }
+
+    [Fact]
+    public async Task GenerateNextBestActionAsync_RejectsBlankSuggestedAction()
+    {
+        var responseWithBlankAction = SuccessResponse.Replace(
+            "\"Review the reported transaction details through the authorized support process.\"",
+            "\" \"",
+            StringComparison.Ordinal);
+        var service = CreateClient(new StubHandler(_ => Task.FromResult(JsonResponse(responseWithBlankAction))));
+
+        var error = await Assert.ThrowsAsync<AiTicketServiceException>(() =>
+            service.GenerateNextBestActionAsync(Request(), CancellationToken.None));
+
+        Assert.Equal(502, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task GenerateNextBestActionAsync_RejectsNullSuggestedActions()
+    {
+        var responseWithNullActions = SuccessResponse.Replace(
+            "\"suggested_actions\":[\"Review the reported transaction details through the authorized support process.\"]",
+            "\"suggested_actions\":null",
+            StringComparison.Ordinal);
+        var service = CreateClient(new StubHandler(_ => Task.FromResult(JsonResponse(responseWithNullActions))));
+
+        var error = await Assert.ThrowsAsync<AiTicketServiceException>(() =>
+            service.GenerateNextBestActionAsync(Request(), CancellationToken.None));
+
+        Assert.Equal(502, error.StatusCode);
+    }
+
+    [Fact]
+    public async Task GenerateNextBestActionAsync_RejectsMalformedRecommendation()
+    {
+        var malformedResponse = SuccessResponse.Replace(
+            "\"Review the ATM report\"",
+            "\"\"",
+            StringComparison.Ordinal);
+        var service = CreateClient(new StubHandler(_ => Task.FromResult(JsonResponse(malformedResponse))));
+
+        var error = await Assert.ThrowsAsync<AiTicketServiceException>(() =>
+            service.GenerateNextBestActionAsync(Request(), CancellationToken.None));
+
+        Assert.Equal(502, error.StatusCode);
     }
 
     [Fact]

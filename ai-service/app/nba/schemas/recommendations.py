@@ -68,7 +68,7 @@ class NbaRecommendation(BaseModel):
     rationale: str = Field(min_length=10, max_length=1200)
     evidence_supported_guidance: list[str] = Field(default_factory=list, max_length=8)
     additional_suggestions: list[str] = Field(default_factory=list, max_length=8)
-    suggested_actions: list[str] = Field(min_length=1, max_length=8)
+    suggested_actions: list[str] = Field(default_factory=list, max_length=8)
     missing_information: list[str] = Field(default_factory=list, max_length=8)
     escalation_conditions: list[str] = Field(default_factory=list, max_length=8)
     priority: Literal["low", "normal", "high", "urgent"] | None = None

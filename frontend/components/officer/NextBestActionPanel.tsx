@@ -51,7 +51,7 @@ export default function NextBestActionPanel({
           disabled={loading || disabled}
           className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-lg bg-[#345B4A] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#294A3B] disabled:cursor-wait disabled:opacity-60"
         >
-          {loading ? "Generating..." : result ? "Refresh recommendations" : error ? "Retry recommendations" : "Generate recommendations"}
+          {loading ? "Generating..." : result ? "Refresh recommendations" : error ? "Retry recommendations" : "Generate Recommendations"}
         </button>
       </header>
 
@@ -74,7 +74,7 @@ export default function NextBestActionPanel({
 
         {!loading && !error && !result && (
           <p className="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-600">
-            Generate recommendations when you need additional guidance for this ticket.
+            No recommendations generated yet.
           </p>
         )}
 
@@ -102,13 +102,14 @@ export default function NextBestActionPanel({
               const sources = uniqueEvidenceReferences(recommendation.evidence_references);
               const priority = recommendation.priority;
               return (
-                <article
+                <details
                   key={`${recommendation.title}-${index}`}
                   id={`nba-recommendation-${index}`}
-                  className={`min-w-0 rounded-lg border bg-white p-4 ${focusedRecommendationIndex === index ? "ring-2 ring-[#6B8E80] ring-offset-2" : index === 0 ? "border-[#B8CCBF] shadow-sm" : "border-slate-200"}`}
+                  open={focusedRecommendationIndex === index || undefined}
+                  className={`group min-w-0 rounded-lg border bg-white ${focusedRecommendationIndex === index ? "ring-2 ring-[#6B8E80] ring-offset-2" : index === 0 ? "border-[#B8CCBF] shadow-sm" : "border-slate-200"}`}
                 >
-                  <div className="flex flex-wrap items-start gap-2">
-                    <h4 className="min-w-0 flex-1 break-words text-base font-semibold leading-6 text-[#172C46]">
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-4 [&::-webkit-details-marker]:hidden">
+                    <h4 className="min-w-0 flex-1 break-words text-sm font-semibold leading-5 text-[#172C46]">
                       {recommendation.title}
                     </h4>
                     {priority && (
@@ -116,9 +117,12 @@ export default function NextBestActionPanel({
                         {priority === "urgent" ? "Urgent" : priority === "high" ? "High" : priority === "low" ? "Low" : "Normal"}
                       </span>
                     )}
-                  </div>
+                    <span aria-hidden="true" className="text-sm text-slate-500 transition group-open:rotate-180">⌄</span>
+                    <p className="basis-full line-clamp-2 break-words text-xs leading-5 text-slate-600">{recommendation.rationale}</p>
+                  </summary>
 
-                  <p className="mt-2 break-words text-sm leading-6 text-slate-700">{recommendation.rationale}</p>
+                  <div className="border-t border-slate-100 px-4 pb-4 pt-3">
+                  <p className="break-words text-sm leading-6 text-slate-700">{recommendation.rationale}</p>
 
                   {recommendation.suggested_actions.length > 0 && (
                     <div className="mt-4">
@@ -182,7 +186,8 @@ export default function NextBestActionPanel({
                       </div>
                     )}
                   </footer>
-                </article>
+                  </div>
+                </details>
               );
             })}
           </div>

@@ -1,11 +1,11 @@
 namespace BankingAPI.Models;
 
-/// <summary>One durable, retryable initial-ticket AI workflow with independently persisted outputs.</summary>
+/// <summary>Persisted officer-requested AI outputs with independently coordinated steps.</summary>
 public sealed class TicketAiWorkflow
 {
     public long Id { get; set; }
     public int SupportTicketId { get; set; }
-    public string Status { get; set; } = "Pending";
+    public string Status { get; set; } = "NotRequested";
     public int Attempts { get; set; }
     public DateTime NextAttemptAt { get; set; } = DateTime.UtcNow;
     public DateTime? LeaseExpiresAt { get; set; }

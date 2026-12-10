@@ -187,7 +187,7 @@ public sealed class AiTicketService : IAiTicketService
             recommendation.AdditionalSuggestions is not null &&
             (response.RecommendationMode != "knowledge_backed" || recommendation.EvidenceSupportedGuidance.Count > 0) &&
             (response.RecommendationMode != "general_guidance" || recommendation.EvidenceSupportedGuidance.Count == 0) &&
-            recommendation.SuggestedActions is { Count: > 0 } &&
+            recommendation.SuggestedActions is not null &&
             recommendation.SuggestedActions.All(action => !string.IsNullOrWhiteSpace(action)) &&
             recommendation.MissingInformation is not null &&
             recommendation.EscalationConditions is not null &&
