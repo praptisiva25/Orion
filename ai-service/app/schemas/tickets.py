@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.schemas.safety import SafetyClassification
 
 
 class ConversationMessage(BaseModel):
@@ -8,6 +12,7 @@ class ConversationMessage(BaseModel):
 
     sender_role: str = Field(min_length=1, max_length=20)
     message: str = Field(min_length=1, max_length=3000)
+    sent_at: datetime | None = None
 
     @field_validator("sender_role")
     @classmethod
@@ -28,6 +33,8 @@ class ConversationMessage(BaseModel):
 class TicketContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    ticket_id: int | None = Field(default=None, gt=0)
+    operation_id: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{32}$")
     subject: str = Field(min_length=1, max_length=150)
     description: str = Field(min_length=1, max_length=3000)
     messages: list[ConversationMessage] = Field(default_factory=list, max_length=100)
@@ -42,3 +49,4 @@ class TicketContext(BaseModel):
 
 class GeneratedText(BaseModel):
     result: str
+    safety: SafetyClassification | None = None

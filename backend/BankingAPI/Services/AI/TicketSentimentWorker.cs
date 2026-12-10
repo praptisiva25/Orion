@@ -132,6 +132,11 @@ public sealed class TicketSentimentWorker(
                     AnalyzedAt = DateTime.UtcNow
                 });
                 await completionDb.SaveChangesAsync(cancellationToken);
+                logger.LogInformation(
+                    "Ticket sentiment operation audit; operation_id={JobId} ticket_id={TicketId} operation=sentiment " +
+                    "analysis_stage={AnalysisStage} provider=local_transformers model={ModelName} model_version={ModelVersion} outcome=succeeded",
+                    job.Id, job.SupportTicketId, job.AnalysisStage,
+                    SafeModelLabel(result.ModelName), SafeModelLabel(result.ModelVersion ?? "unavailable"));
             }
             else
             {
@@ -189,5 +194,13 @@ public sealed class TicketSentimentWorker(
             job.NextAttemptAt = DateTime.UtcNow.Add(ComputeRetryDelay(job.Attempts));
         }
         await db.SaveChangesAsync(cancellationToken);
+        logger.LogWarning(
+            "Ticket sentiment operation audit; operation_id={JobId} ticket_id={TicketId} operation=sentiment " +
+            "outcome=failed stage={FailureCategory} retryable={Retryable}",
+            job.Id, job.SupportTicketId, category, transient && job.Attempts < MaxAttempts);
     }
+
+    private static string SafeModelLabel(string value) =>
+        new(value.Where(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '-' or '_' or '.' or ':')
+            .Take(100).ToArray());
 }

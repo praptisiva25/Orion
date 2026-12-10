@@ -4,11 +4,11 @@ namespace BankingAPI.Services.AI;
 
 public interface IAiTicketService
 {
-    Task<string> GenerateSummaryAsync(
+    Task<AiGeneratedTextResponseDto> GenerateSummaryAsync(
         AiTicketContextRequestDto ticket,
         CancellationToken cancellationToken);
 
-    Task<string> GenerateSuggestedResponseAsync(
+    Task<AiGeneratedTextResponseDto> GenerateSuggestedResponseAsync(
         AiTicketContextRequestDto ticket,
         CancellationToken cancellationToken);
 

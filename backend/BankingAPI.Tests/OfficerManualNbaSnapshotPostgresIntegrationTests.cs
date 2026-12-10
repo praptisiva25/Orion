@@ -36,6 +36,8 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
         Assert.Equal("Officer requested response.", workflow.SuggestedResponseDraft);
         Assert.Equal("Completed", workflow.NbaStatus);
         Assert.Contains("Review the reported details", workflow.NbaRecommendationsJson);
+        var persistedTicket = await verify.SupportTickets.AsNoTracking().SingleAsync(item => item.Id == ticket.Id);
+        Assert.Equal(ticket.Status, persistedTicket.Status);
     }
 
     [PostgresFact]
@@ -137,6 +139,14 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
         {
             var message = NewCustomerMessage(ticket.Id, officerId, "captured customer message", DateTime.UtcNow);
             seed.TicketMessages.Add(message);
+            seed.TicketMessages.Add(new TicketMessage
+            {
+                SupportTicketId = ticket.Id,
+                SenderUserId = officerId,
+                SenderRole = "officer",
+                Message = "Officer noted the customer's contact at officer-note@example.com.",
+                SentAt = DateTime.UtcNow.AddSeconds(1)
+            });
             await seed.SaveChangesAsync();
             includedMessageId = message.Id;
             await AddCompletedSentimentAsync(seed, ticket.Id, 1, includedMessageId, "negative");
@@ -170,6 +180,7 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
         Assert.IsType<OkObjectResult>(result);
         Assert.Single(capturedRequest.Messages);
         Assert.Equal("captured customer message", capturedRequest.Messages[0].Message);
+        Assert.Contains(capturedRequest.SafetyMessages, message => message.SenderRole == "officer" && message.Message.Contains("officer-note@example.com"));
         Assert.Equal("negative", capturedRequest.LatestSentiment?.Label);
         Assert.DoesNotContain(capturedRequest.Messages, message => message.Message == "arrived during generation");
     }
@@ -287,10 +298,10 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
             });
         }
 
-        public virtual Task<string> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+        public virtual Task<AiGeneratedTextResponseDto> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<string> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+        public Task<AiGeneratedTextResponseDto> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 
@@ -315,22 +326,22 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
     {
         public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override async Task<string> GenerateSummaryAsync(
+        public override async Task<AiGeneratedTextResponseDto> GenerateSummaryAsync(
             AiTicketContextRequestDto ticket, CancellationToken cancellationToken)
         {
             Started.TrySetResult(true);
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            return "unreachable";
+            return new AiGeneratedTextResponseDto { Result = "unreachable" };
         }
     }
 
     private sealed class ImmediateAiService : IAiTicketService
     {
-        public Task<string> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
-            Task.FromResult("Officer requested summary.");
+        public Task<AiGeneratedTextResponseDto> GenerateSummaryAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiGeneratedTextResponseDto { Result = "Officer requested summary." });
 
-        public Task<string> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
-            Task.FromResult("Officer requested response.");
+        public Task<AiGeneratedTextResponseDto> GenerateSuggestedResponseAsync(AiTicketContextRequestDto ticket, CancellationToken cancellationToken) =>
+            Task.FromResult(new AiGeneratedTextResponseDto { Result = "Officer requested response." });
 
         public Task<AiNextBestActionResponseDto> GenerateNextBestActionAsync(
             AiNextBestActionRequestDto ticket, CancellationToken cancellationToken) =>

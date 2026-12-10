@@ -101,28 +101,28 @@ builder.Services
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(jwtKey)),
-            
+
             ValidateIssuer = true,
             ValidIssuer = jwtIssuer,
-            
+
             ValidateAudience = true,
             ValidAudience = jwtAudience,
-            
+
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
-        
+
         options.Events = new JwtBearerEvents
         {
             OnTokenValidated = async context =>
             {
                 var userManager = context.HttpContext.RequestServices
                 .GetRequiredService<UserManager<ApplicationUser>>();
-                
+
                 var userId = context.Principal?
                 .FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?
                 .Value;
-                
+
                 if (!int.TryParse(userId, out var id))
                 {
                     context.Fail("Invalid user identity.");
@@ -149,6 +149,7 @@ builder.Services.AddScoped<AdminSentimentAnalyticsService>();
 builder.Services.AddScoped<ITicketSentimentQueryService, TicketSentimentQueryService>();
 builder.Services.Configure<AiServiceOptions>(
     builder.Configuration.GetSection(AiServiceOptions.SectionName));
+builder.Services.AddSingleton<IAiRequestRedactor, AiRequestRedactor>();
 builder.Services.PostConfigure<AiServiceOptions>(options =>
 {
     options.InternalServiceKey = builder.Configuration["INTERNAL_SERVICE_KEY"]
@@ -157,8 +158,7 @@ builder.Services.PostConfigure<AiServiceOptions>(options =>
 builder.Services.AddHttpClient<IAiTicketService, AiTicketService>((services, client) =>
 {
     var options = services.GetRequiredService<IOptions<AiServiceOptions>>().Value;
-    if (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
-        (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps))
+    if (AiServiceOptions.IsSafeBaseUrl(options.BaseUrl))
     {
         client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/')
             ? options.BaseUrl
@@ -172,8 +172,7 @@ builder.Services.AddHttpClient<IAiTicketService, AiTicketService>((services, cli
 builder.Services.AddHttpClient<ISentimentAnalysisClient, SentimentAnalysisClient>((services, client) =>
 {
     var options = services.GetRequiredService<IOptions<AiServiceOptions>>().Value;
-    if (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
-        (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps))
+    if (AiServiceOptions.IsSafeBaseUrl(options.BaseUrl))
     {
         client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/') ? options.BaseUrl : options.BaseUrl + "/");
     }
@@ -183,7 +182,7 @@ builder.Services.AddHttpClient<ISentimentAnalysisClient, SentimentAnalysisClient
 builder.Services.AddHttpClient<BankingAPI.Controllers.AdminKnowledgeBaseController>((services, client) =>
 {
     var options = services.GetRequiredService<IOptions<AiServiceOptions>>().Value;
-    if (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme is "http" or "https")
+    if (AiServiceOptions.IsSafeBaseUrl(options.BaseUrl))
         client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/') ? options.BaseUrl : options.BaseUrl + "/");
     client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds is >= 1 and <= 180 ? options.TimeoutSeconds : 75);
 }).RedactLoggedHeaders(["Authorization"]);
@@ -234,7 +233,7 @@ using (var scope = app.Services.CreateScope())
 
     var db = services
         .GetRequiredService<ApplicationDbContext>();
-        
+
 
     await RoleSeeder.SeedAsync(roleManager, userManager);
     await AdminSeeder.SeedAsync(userManager, app.Configuration);

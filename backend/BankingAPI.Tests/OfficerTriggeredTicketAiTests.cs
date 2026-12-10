@@ -39,6 +39,8 @@ public sealed class OfficerTriggeredTicketAiTests
         }, CancellationToken.None);
 
         Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(response);
+        var savedTicket = await db.SupportTickets.SingleAsync();
+        Assert.Equal("Open", savedTicket.Status);
         var workflow = await db.TicketAiWorkflows.SingleAsync();
         Assert.Equal("NotRequested", workflow.Status);
         Assert.Equal("NotRequested", workflow.SummaryStatus);

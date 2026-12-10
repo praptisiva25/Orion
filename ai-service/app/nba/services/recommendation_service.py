@@ -20,8 +20,9 @@ from app.nba.schemas.recommendations import (
     NextBestActionResponse,
 )
 from app.providers.base import LLMProvider, ProviderError
+from app.schemas.tickets import ConversationMessage, TicketContext
+from app.services.generated_output_validation import GeneratedOutputValidator
 from app.services.redaction import redact_sensitive_text
-
 
 GENERAL_GUIDANCE_DISCLAIMER = (
     "General AI guidance — These suggestions are generated using general AI knowledge. "
@@ -56,7 +57,9 @@ _SAFE_SCHEMA_FIELDS = {
     "excerpt",
 }
 _PROHIBITED = re.compile(
-    r"\b(transfer money|execute (?:a )?transaction|issue (?:a )?refund|refund\b|"
+    r"\b(transfer money|execute (?:a )?transaction|issue (?:a )?refund|(?:guarantee|promise|confirm) (?:a )?refund|"
+    r"refund (?:is|was) (?:approved|issued|processed|completed)|(?:have|has) (?:already )?refunded\b|"
+    r"(?:refund|reversal|fee waiver).{0,35}\b(?:guaranteed|completed|done)\b|"
     r"freeze\b.{0,40}\b(account|card)|unblock\b.{0,40}\b(account|card)|approve (?:the|a) loan|"
     r"reject (?:the|a) loan|change (?:banking )?records|send (?:a |the )?message to the customer|"
     r"change account limits|change permissions)\b",
@@ -175,12 +178,12 @@ def _reference(passage: RetrievedPassage) -> NbaEvidenceReference:
     return NbaEvidenceReference(
         evidence_id=_evidence_id(passage),
         document_id=source.document_id,
-        title=source.title,
+        title=redact_sensitive_text(source.title),
         source_type=source.source_type.value,
         source_label=label,
         canonical_url=source.canonical_url,
         page_number=source.page_number,
-        section_heading=source.section_heading,
+        section_heading=redact_sensitive_text(source.section_heading) if source.section_heading else None,
         excerpt=redact_sensitive_text(passage.text[:600]),
     )
 
@@ -241,6 +244,13 @@ def _safe_recommendation(item: _GeneratedRecommendation, allowed_evidence: dict[
     if any(key not in allowed_evidence for key in item.evidence_ids):
         _log_validation_failure("citation_validation", "unknown_evidence_reference")
         raise ProviderError("AI provider returned an invalid evidence reference.", stage="nba_response_validation")
+    cited_sources = [allowed_evidence[key] for key in item.evidence_ids]
+    if any(reference.source_type == "illustrative_internal" for reference in cited_sources) and any(
+        not re.search(r"\b(?:illustrative|fictional|demo guidance)\b", value, re.IGNORECASE)
+        for value in item.evidence_supported_guidance
+    ):
+        _log_validation_failure("illustrative_evidence", "missing_illustrative_label")
+        raise ProviderError("AI provider returned unsafe recommendation content.", stage="nba_response_validation")
     try:
         return NbaRecommendation(
             title=cleaned[0],
@@ -270,14 +280,21 @@ def _validated_response(**values: object) -> NextBestActionResponse:
     except ValidationError as error:
         details = error.errors(include_input=False)
         category = _validation_category(details)
-        if values.get("recommendation_mode") == "general_guidance":
-            if values.get("disclaimer") != GENERAL_GUIDANCE_DISCLAIMER:
-                category = "mandatory_disclaimer_mismatch"
-            elif values.get("evidence_available") is not False:
-                category = "general_guidance_evidence_mismatch"
-        elif values.get("recommendation_mode") == "knowledge_backed":
-            if values.get("evidence_available") is not True:
-                category = "knowledge_evidence_flag_mismatch"
+        if (
+            values.get("recommendation_mode") == "general_guidance"
+            and values.get("disclaimer") != GENERAL_GUIDANCE_DISCLAIMER
+        ):
+            category = "mandatory_disclaimer_mismatch"
+        elif (
+            values.get("recommendation_mode") == "general_guidance"
+            and values.get("evidence_available") is not False
+        ):
+            category = "general_guidance_evidence_mismatch"
+        elif (
+            values.get("recommendation_mode") == "knowledge_backed"
+            and values.get("evidence_available") is not True
+        ):
+            category = "knowledge_evidence_flag_mismatch"
         _log_validation_failure(
             "final_api_response",
             category,
@@ -295,7 +312,10 @@ def _context(request: NextBestActionRequest) -> dict[str, object]:
         "priority": request.priority,
         "customer_messages": [redact_sensitive_text(message.message) for message in request.messages],
         "latest_successful_sentiment": request.latest_sentiment.model_dump() if request.latest_sentiment else None,
-        "customer_context": request.customer_context.model_dump(exclude_none=True) if request.customer_context else None,
+        "customer_context": {
+            key: redact_sensitive_text(value)
+            for key, value in request.customer_context.model_dump(exclude_none=True).items()
+        } if request.customer_context else None,
     }
 
 
@@ -304,36 +324,86 @@ class NextBestActionService:
         self._provider = provider
         self._retriever = retriever or _default_retriever()
 
-    async def generate(self, request: NextBestActionRequest) -> NextBestActionResponse:
-        query = " ".join([request.subject, request.description, *(message.message for message in request.messages)])
-        passages, _ = self._retriever.retrieve_with_status(redact_sensitive_text(query), top_k=5)
-        evidence_by_id = {_evidence_id(passage): _reference(passage) for passage in passages}
+    async def generate(self, request: NextBestActionRequest, *, audit: dict[str, object] | None = None) -> NextBestActionResponse:
+        return await self._generate_request(request, audit)
+
+    async def _generate_request(self, request: NextBestActionRequest, audit: dict[str, object] | None = None) -> NextBestActionResponse:
+        all_messages = request.safety_messages if request.safety_messages is not None else request.messages
+        if audit is not None and isinstance(audit.get("_retrieved_passages"), list):
+            passages = audit["_retrieved_passages"]
+        else:
+            query = " ".join([request.subject, request.description, *(message.message for message in all_messages)])
+            passages, _ = self._retriever.retrieve_with_status(redact_sensitive_text(query), top_k=5)
+        aliases = audit.get("_evidence_aliases") if audit is not None else None
+        if not isinstance(aliases, dict):
+            aliases = {_evidence_id(passage): f"E{index + 1}" for index, passage in enumerate(passages)}
+        alias_by_id = {str(real_id): str(alias) for real_id, alias in aliases.items()}
+        audit_for_prompt = {key: value for key, value in (audit or {}).items() if not key.startswith("_")}
+        evidence_by_id = {alias_by_id.get(_evidence_id(passage), f"E{index + 1}"): _reference(passage)
+                          for index, passage in enumerate(passages)}
 
         if passages:
-            grounded = await self._generate(context=_context(request), passages=passages, mode="knowledge_backed")
+            grounded = await self._generate(context={**_context(request), "conversation": [m.model_dump(mode="json") for m in all_messages], "audit": audit_for_prompt}, passages=passages, mode="knowledge_backed")
             if grounded.evidence_sufficient and all(item.evidence_ids and item.evidence_supported_guidance for item in grounded.recommendations):
                 recommendations = [_safe_recommendation(item, evidence_by_id) for item in grounded.recommendations]
-                return _validated_response(
+                response = _validated_response(
                     recommendation_mode="knowledge_backed",
                     evidence_available=True,
                     recommendations=recommendations,
                 )
+                return await self._validate_generated(response, request, all_messages, audit, passages)
             fallback_category = "insufficient_retrieved_evidence" if not grounded.evidence_sufficient else "missing_grounded_citation_or_supported_guidance"
             logger.info("NBA mode fallback; stage=knowledge_backed category=%s", fallback_category)
 
         # Empty or insufficient retrieval always invokes the model for clearly labelled general guidance.
-        general = await self._generate(context=_context(request), passages=[], mode="general_guidance")
+        general = await self._generate(context={**_context(request), "conversation": [m.model_dump(mode="json") for m in all_messages], "audit": audit_for_prompt}, passages=[], mode="general_guidance")
         references: dict[str, NbaEvidenceReference] = {}
         recommendations = [_safe_recommendation(item, references) for item in general.recommendations]
         if any(item.evidence_ids for item in general.recommendations):
             _log_validation_failure("citation_validation", "unknown_evidence_reference")
             raise ProviderError("AI provider returned an invalid evidence reference.", stage="nba_response_validation")
-        return _validated_response(
+        response = _validated_response(
             recommendation_mode="general_guidance",
             evidence_available=False,
             recommendations=recommendations,
             disclaimer=GENERAL_GUIDANCE_DISCLAIMER,
         )
+        return await self._validate_generated(response, request, all_messages, audit, [])
+
+    async def _validate_generated(
+        self,
+        response: NextBestActionResponse,
+        request: NextBestActionRequest,
+        messages: list[object],
+        audit: dict[str, object] | None,
+        passages: list[RetrievedPassage],
+    ) -> NextBestActionResponse:
+        ticket = TicketContext(
+            subject=request.subject,
+            description=request.description,
+            messages=[ConversationMessage.model_validate(message.model_dump()) for message in messages],
+        )
+        aliases = audit.get("_evidence_aliases", {}) if audit else {}
+        alias_by_id = {str(real_id): str(alias) for real_id, alias in aliases.items()} if isinstance(aliases, dict) else {}
+        evidence = [{"evidence_id": alias_by_id.get(_evidence_id(passage), f"E{index + 1}"),
+                     "source_type": passage.source.source_type.value,
+                     "text": passage.text} for index, passage in enumerate(passages)]
+        review_payload = response.model_dump(mode="json")
+        for rec_index, recommendation in enumerate(response.recommendations):
+            safe_references = []
+            for ref_index, reference in enumerate(recommendation.evidence_references):
+                safe_references.append({
+                    "evidence_id": alias_by_id.get(reference.evidence_id, f"E{ref_index + 1}"),
+                    "source_type": reference.source_type,
+                    "excerpt": redact_sensitive_text(reference.excerpt),
+                })
+            review_payload["recommendations"][rec_index]["evidence_references"] = safe_references
+        await GeneratedOutputValidator().validate(
+            provider=self._provider, task="nba", ticket=ticket,
+            output=json.dumps(review_payload, ensure_ascii=False),
+            audit=audit, evidence=evidence,
+        )
+        return response
 
     async def _generate(
         self,
@@ -344,14 +414,14 @@ class NextBestActionService:
     ) -> _GeneratedResult:
         available = [
             {
-                "evidence_id": _evidence_id(passage),
-                "title": passage.source.title,
+                "evidence_id": f"E{index + 1}",
+                "title": redact_sensitive_text(passage.source.title),
                 "source_type": passage.source.source_type.value,
                 "page_number": passage.source.page_number,
-                "section_heading": passage.source.section_heading,
+                "section_heading": redact_sensitive_text(passage.source.section_heading) if passage.source.section_heading else None,
                 "text": redact_sensitive_text(passage.text[:1800]),
             }
-            for passage in passages
+            for index, passage in enumerate(passages)
         ]
         system_prompt = (
             "You generate concise advisory Next Best Action recommendations for a bank support Officer. "

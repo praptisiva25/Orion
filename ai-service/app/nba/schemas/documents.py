@@ -32,6 +32,8 @@ class KnowledgeChunk(BaseModel):
     page_number: int | None
     section_heading: str | None
     jurisdiction: str
+    applicability: str = "Not recorded"
+    approval_scope: str | None = None
     effective_date: date | None
     expiry_date: date | None
     review_status: ReviewStatus

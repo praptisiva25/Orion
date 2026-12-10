@@ -262,6 +262,19 @@ export interface NextBestActionResponse {
   recommendations: NextBestActionRecommendation[];
   disclaimer: string | null;
   advisory_only: true;
+  safety?: AiSafetyClassification | null;
+}
+
+export interface AiSafetyClassification {
+  outcome: "IN_SCOPE" | "OUT_OF_SCOPE" | "NEEDS_CLARIFICATION" | "RESTRICTED" | "ESCALATION_REQUIRED";
+  reason_code: string;
+  explanation: string;
+  officer_guidance: string | null;
+}
+
+export interface AiGeneratedTextResponse {
+  result: string;
+  safety?: AiSafetyClassification | null;
 }
 
 export interface TicketAiWorkflowResponse {

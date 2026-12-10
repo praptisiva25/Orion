@@ -9,4 +9,16 @@ public sealed class AiServiceOptions
     public string InternalServiceKey { get; set; } = string.Empty;
 
     public int TimeoutSeconds { get; set; } = 75;
+
+    public static bool IsSafeBaseUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" &&
+        string.IsNullOrEmpty(uri.UserInfo) &&
+        string.IsNullOrEmpty(uri.Query) &&
+        string.IsNullOrEmpty(uri.Fragment) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback);
+
+    public static bool IsValidInternalServiceKey(string? value) =>
+        value is { Length: >= 32 } && value.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 }

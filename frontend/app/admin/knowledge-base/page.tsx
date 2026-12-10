@@ -17,8 +17,17 @@ export default function KnowledgeBasePage() {
   const [notice, setNotice] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [form, setForm] = useState({ document_id: "", title: "", issuing_organization: "", applicability: "", jurisdiction: "India", language: "en", version: "1.0", source_type: "illustrative_internal", canonical_url: "", publication_date: "", updated_date: "", effective_date: "", expiry_date: "", regulatory_status: "unknown", review_status: "draft", reviewer: "", approval_date: "", approval_scope: "", scenario_tags: "" });
-  const load = useCallback(async () => { setLoading(true); try { setDocuments(await bankingApi.getKnowledgeBaseDocuments()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not load documents."); } finally { setLoading(false); } }, []);
-  useEffect(() => { if (authorized) void load(); }, [authorized, load]);
+  const fetchDocuments = useCallback(() => bankingApi.getKnowledgeBaseDocuments(), []);
+  const load = useCallback(async () => { setLoading(true); try { setDocuments(await fetchDocuments()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Could not load documents."); } finally { setLoading(false); } }, [fetchDocuments]);
+  useEffect(() => {
+    if (!authorized) return;
+    let active = true;
+    void fetchDocuments()
+      .then((result) => { if (active) { setDocuments(result); setError(""); } })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load documents."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [authorized, fetchDocuments]);
   const change = (key: keyof typeof form, value: string) => setForm((current) => ({ ...current, [key]: value }));
 
   async function upload(event: FormEvent) {

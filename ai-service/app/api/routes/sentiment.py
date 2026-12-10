@@ -5,12 +5,12 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.schemas.sentiment import SentimentRequest, SentimentResponse
+from app.services.redaction import redact_sensitive_text
 from app.services.sentiment_analysis import (
     SentimentAnalysisError,
     SentimentAnalysisService,
     SentimentInputError,
 )
-
 
 router = APIRouter(prefix="/v1/sentiment", tags=["sentiment"])
 
@@ -25,7 +25,7 @@ async def analyze_sentiment(
     service: SentimentAnalysisService = Depends(get_sentiment_service),
 ) -> SentimentResponse:
     try:
-        prediction = await asyncio.to_thread(service.analyze, payload.text)
+        prediction = await asyncio.to_thread(service.analyze, redact_sensitive_text(payload.text))
     except SentimentInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except SentimentAnalysisError:

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using BankingAPI.DTOs.AI;
 using BankingAPI.Services.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -11,6 +12,25 @@ namespace BankingAPI.Tests;
 public sealed class SentimentAnalysisClientTests
 {
     private const string InternalKey = "synthetic-internal-test-key-123456789";
+
+    [Fact]
+    public async Task AnalyzeAsync_RefusesToSendInternalKeyToRemoteHttp()
+    {
+        var handler = new StubHandler((_, _) => throw new InvalidOperationException("Outbound request must be blocked."));
+        var http = new HttpClient(handler) { BaseAddress = new Uri("http://ai.example/") };
+        var client = new SentimentAnalysisClient(http, Options.Create(new AiServiceOptions
+        {
+            BaseUrl = "http://ai.example/",
+            InternalServiceKey = InternalKey,
+            TimeoutSeconds = 30
+        }), new AiRequestRedactor());
+
+        var error = await Assert.ThrowsAsync<SentimentServiceException>(() =>
+            client.AnalyzeAsync("synthetic text", CancellationToken.None));
+
+        Assert.Equal(SentimentFailureKind.Permanent, error.Kind);
+        Assert.Null(handler.LastBody);
+    }
 
     [Fact]
     public async Task AnalyzeAsync_UsesFastApiContractAndValidatesResponse()
@@ -34,6 +54,29 @@ public sealed class SentimentAnalysisClientTests
         Assert.Equal("synthetic-model", result.ModelName);
         Assert.Equal("test", result.ModelVersion);
         Assert.Equal("{\"text\":\"Synthetic customer text.\"}", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_SanitizesTextBeforeSending()
+    {
+        var handler = new StubHandler((_, _) => Task.FromResult(JsonResponse(
+            "{\"label\":\"neutral\",\"confidence\":0.8,\"model_name\":\"test\",\"model_version\":\"1\"}")));
+        var client = CreateClient(handler);
+        await client.AnalyzeAsync("Call +91 98765 43210 about INR 500", CancellationToken.None);
+        Assert.Contains("[PHONE_REDACTED]", handler.LastBody);
+        Assert.Contains("INR 500", handler.LastBody);
+        Assert.DoesNotContain("98765", handler.LastBody);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_SanitizationFailurePreventsOutboundRequest()
+    {
+        var handler = new StubHandler((_, _) => throw new InvalidOperationException("Must not send"));
+        var client = CreateClient(handler, new FailingRedactor());
+        var error = await Assert.ThrowsAsync<SentimentServiceException>(() =>
+            client.AnalyzeAsync("Synthetic", CancellationToken.None));
+        Assert.Equal(SentimentFailureKind.Permanent, error.Kind);
+        Assert.Null(handler.LastBody);
     }
 
     [Fact]
@@ -138,7 +181,7 @@ public sealed class SentimentAnalysisClientTests
         Assert.Equal(expectedTransient, PersistenceFailureClassifier.IsTransient(exception));
     }
 
-    private static SentimentAnalysisClient CreateClient(HttpMessageHandler handler)
+    private static SentimentAnalysisClient CreateClient(HttpMessageHandler handler, IAiRequestRedactor? redactor = null)
     {
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:8001/") };
         var options = Options.Create(new AiServiceOptions
@@ -147,7 +190,7 @@ public sealed class SentimentAnalysisClientTests
             InternalServiceKey = InternalKey,
             TimeoutSeconds = 10
         });
-        return new SentimentAnalysisClient(http, options);
+        return new SentimentAnalysisClient(http, options, redactor ?? new AiRequestRedactor());
     }
 
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
@@ -165,5 +208,12 @@ public sealed class SentimentAnalysisClientTests
             LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             return await send(request, cancellationToken);
         }
+    }
+
+    private sealed class FailingRedactor : IAiRequestRedactor
+    {
+        public AiTicketContextRequestDto Redact(AiTicketContextRequestDto request) => throw new PiiRedactionException();
+        public AiNextBestActionRequestDto Redact(AiNextBestActionRequestDto request) => throw new PiiRedactionException();
+        public string RedactText(string value) => throw new PiiRedactionException();
     }
 }

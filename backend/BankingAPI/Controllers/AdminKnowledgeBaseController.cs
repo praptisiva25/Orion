@@ -37,7 +37,9 @@ public sealed class AdminKnowledgeBaseController(HttpClient client, IOptions<Ser
 
     private async Task<IActionResult> ForwardAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (_options.InternalServiceKey.Length < 32)
+        if (!Services.AI.AiServiceOptions.IsSafeBaseUrl(_options.BaseUrl) ||
+            !Services.AI.AiServiceOptions.IsValidInternalServiceKey(_options.InternalServiceKey) ||
+            _options.TimeoutSeconds is < 1 or > 180)
             return StatusCode(503, new { message = "Knowledge-base service is not configured." });
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.InternalServiceKey);
         try

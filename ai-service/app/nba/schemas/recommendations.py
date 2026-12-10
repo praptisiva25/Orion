@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.safety import SafetyClassification
+from app.schemas.tickets import ConversationMessage
 
 
 class NbaCustomerMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sender_role: Literal["customer"]
     message: str = Field(min_length=1, max_length=3000)
+    sent_at: datetime | None = None
 
     @field_validator("message")
     @classmethod
@@ -33,11 +38,13 @@ class NbaCustomerContext(BaseModel):
 class NextBestActionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticket_id: int = Field(gt=0)
+    operation_id: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{32}$")
     subject: str = Field(min_length=1, max_length=150)
     description: str = Field(min_length=1, max_length=3000)
     status: str = Field(min_length=1, max_length=30)
     priority: str = Field(min_length=1, max_length=20)
     messages: list[NbaCustomerMessage] = Field(default_factory=list, max_length=100)
+    safety_messages: list[ConversationMessage] | None = Field(default=None, max_length=100)
     latest_sentiment: LatestSentiment | None = None
     customer_context: NbaCustomerContext | None = None
 
@@ -80,12 +87,19 @@ class NextBestActionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recommendation_mode: Literal["knowledge_backed", "general_guidance"]
     evidence_available: bool
-    recommendations: list[NbaRecommendation] = Field(min_length=1, max_length=5)
+    recommendations: list[NbaRecommendation] = Field(max_length=5)
     disclaimer: str | None = None
     advisory_only: Literal[True] = True
+    safety: SafetyClassification | None = None
 
     @model_validator(mode="after")
     def validate_mode(self) -> NextBestActionResponse:
+        if self.safety is not None and self.safety.outcome != "IN_SCOPE":
+            if self.recommendations or self.recommendation_mode != "general_guidance" or self.evidence_available or self.disclaimer is not None:
+                raise ValueError("Safety outcomes cannot include generated recommendations.")
+            return self
+        if not self.recommendations:
+            raise ValueError("Normal NBA responses require recommendations.")
         if self.recommendation_mode == "knowledge_backed":
             if not self.evidence_available or self.disclaimer is not None:
                 raise ValueError("Knowledge-backed responses require evidence and no general disclaimer.")

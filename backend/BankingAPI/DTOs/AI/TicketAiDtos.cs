@@ -4,6 +4,12 @@ namespace BankingAPI.DTOs.AI;
 
 public sealed class AiTicketContextRequestDto
 {
+    [JsonPropertyName("ticket_id")]
+    public int? TicketId { get; init; }
+
+    [JsonPropertyName("operation_id")]
+    public string? OperationId { get; init; }
+
     [JsonPropertyName("subject")]
     public string Subject { get; init; } = string.Empty;
 
@@ -21,18 +27,42 @@ public sealed class AiConversationMessageDto
 
     [JsonPropertyName("message")]
     public string Message { get; init; } = string.Empty;
+
+    [JsonPropertyName("sent_at")]
+    public DateTime? SentAt { get; init; }
 }
 
 public sealed class AiGeneratedTextResponseDto
 {
     [JsonPropertyName("result")]
     public string Result { get; init; } = string.Empty;
+
+    [JsonPropertyName("safety")]
+    public AiSafetyClassificationDto? Safety { get; init; }
+}
+
+public sealed class AiSafetyClassificationDto
+{
+    [JsonPropertyName("outcome")]
+    public string Outcome { get; init; } = string.Empty;
+
+    [JsonPropertyName("reason_code")]
+    public string ReasonCode { get; init; } = string.Empty;
+
+    [JsonPropertyName("explanation")]
+    public string Explanation { get; init; } = string.Empty;
+
+    [JsonPropertyName("officer_guidance")]
+    public string? OfficerGuidance { get; init; }
 }
 
 public sealed class AiNextBestActionRequestDto
 {
     [JsonPropertyName("ticket_id")]
     public int TicketId { get; init; }
+
+    [JsonPropertyName("operation_id")]
+    public string? OperationId { get; init; }
 
     [JsonPropertyName("subject")]
     public string Subject { get; init; } = string.Empty;
@@ -48,6 +78,9 @@ public sealed class AiNextBestActionRequestDto
 
     [JsonPropertyName("messages")]
     public List<AiCustomerMessageDto> Messages { get; init; } = [];
+
+    [JsonPropertyName("safety_messages")]
+    public List<AiConversationMessageDto> SafetyMessages { get; init; } = [];
 
     [JsonPropertyName("latest_sentiment")]
     public AiLatestSentimentDto? LatestSentiment { get; init; }
@@ -72,6 +105,9 @@ public sealed class AiCustomerMessageDto
 
     [JsonPropertyName("message")]
     public string Message { get; init; } = string.Empty;
+
+    [JsonPropertyName("sent_at")]
+    public DateTime? SentAt { get; init; }
 }
 
 public sealed class AiLatestSentimentDto
@@ -99,6 +135,9 @@ public sealed class AiNextBestActionResponseDto
 
     [JsonPropertyName("advisory_only")]
     public bool AdvisoryOnly { get; init; }
+
+    [JsonPropertyName("safety")]
+    public AiSafetyClassificationDto? Safety { get; init; }
 }
 
 public sealed class AiNextBestActionRecommendationDto

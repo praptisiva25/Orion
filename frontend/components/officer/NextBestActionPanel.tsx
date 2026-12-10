@@ -80,6 +80,14 @@ export default function NextBestActionPanel({
 
         {!loading && result && (
           <div className="space-y-4">
+            {result.safety ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4" role="status">
+                <p className="text-sm font-semibold text-amber-950">{result.safety.outcome.replaceAll("_", " ")}</p>
+                <p className="mt-1 text-sm leading-6 text-amber-900">{result.safety.explanation}</p>
+                {result.safety.officer_guidance && <p className="mt-2 text-sm leading-6 text-amber-900">Officer guidance: {result.safety.officer_guidance}</p>}
+              </div>
+            ) : (
+            <>
             {result.recommendation_mode === "general_guidance" ? (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-950" role="note">
                 {result.disclaimer}
@@ -190,6 +198,8 @@ export default function NextBestActionPanel({
                 </details>
               );
             })}
+            </>
+            )}
           </div>
         )}
       </div>

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace BankingAPI.Services.AI;
 
-public sealed class SentimentAnalysisClient(HttpClient httpClient, IOptions<AiServiceOptions> options)
+public sealed class SentimentAnalysisClient(HttpClient httpClient, IOptions<AiServiceOptions> options, IAiRequestRedactor redactor)
     : ISentimentAnalysisClient
 {
     private readonly AiServiceOptions _options = options.Value;
@@ -22,9 +22,13 @@ public sealed class SentimentAnalysisClient(HttpClient httpClient, IOptions<AiSe
         if (!IsConfigured())
             throw new SentimentServiceException(SentimentFailureKind.Permanent, "Sentiment service is not configured.");
 
+        string sanitized;
+        try { sanitized = redactor.RedactText(text); }
+        catch (Exception) { throw new SentimentServiceException(SentimentFailureKind.Permanent, "Sentiment input sanitization failed."); }
+
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/sentiment/analyze")
         {
-            Content = JsonContent.Create(new SentimentAnalysisRequestDto { Text = text })
+            Content = JsonContent.Create(new SentimentAnalysisRequestDto { Text = sanitized })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.InternalServiceKey);
 
@@ -61,9 +65,9 @@ public sealed class SentimentAnalysisClient(HttpClient httpClient, IOptions<AiSe
     }
 
     private bool IsConfigured() =>
-        Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var uri) &&
-        uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo) &&
-        _options.InternalServiceKey.Length >= 32;
+        AiServiceOptions.IsSafeBaseUrl(_options.BaseUrl) &&
+        AiServiceOptions.IsValidInternalServiceKey(_options.InternalServiceKey) &&
+        _options.TimeoutSeconds is >= 1 and <= 180;
 }
 
 public enum SentimentFailureKind { Transient, Permanent }

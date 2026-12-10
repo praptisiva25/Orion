@@ -8,7 +8,7 @@ import NextBestActionPanel from "@/components/officer/NextBestActionPanel";
 import { ApiError, bankingApi } from "@/lib/api";
 import { loadNbaSourceContext, saveNbaSourceContext } from "@/lib/nbaSourceContext";
 import { mapPersistedAiResults } from "@/lib/officerTicketAiResults.mjs";
-import type { NextBestActionResponse, SupportTicket, TicketMessage } from "@/types/banking";
+import type { AiSafetyClassification, NextBestActionResponse, SupportTicket, TicketMessage } from "@/types/banking";
 
 function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
@@ -35,6 +35,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
   const [aiSummary, setAiSummary] = useState("");
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const [summarySafety, setSummarySafety] = useState<AiSafetyClassification | null>(null);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
   const [persistedSuggestedResponse, setPersistedSuggestedResponse] = useState("");
@@ -81,6 +82,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
       if (signal.aborted || selectedTicketIdRef.current !== ticketId) return;
       const persisted = mapPersistedAiResults(result);
       setAiSummary(persisted.summary);
+      setSummarySafety(null);
       setPersistedSuggestedResponse(persisted.suggestedResponse);
       setHasSuggestedResponse(Boolean(persisted.suggestedResponse));
       if (persisted.nextBestAction) {
@@ -207,7 +209,10 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
     setSummaryLoading(true);
     try {
       const response = await bankingApi.generateOfficerTicketSummary(ticketId, controller.signal);
-      if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) setAiSummary(response.result);
+      if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) {
+        setAiSummary(response.result);
+        setSummarySafety(response.safety ?? null);
+      }
     } catch (err) {
       if (!controller.signal.aborted && !isAbortError(err) && selectedTicketIdRef.current === ticketId) {
         setSummaryError(err instanceof Error ? err.message : "Unable to generate the AI summary.");
@@ -253,6 +258,13 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
     try {
       const response = await bankingApi.generateOfficerSuggestedResponse(ticketId, controller.signal);
       if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) {
+        if (response.safety && response.safety.outcome !== "IN_SCOPE") {
+          setPersistedSuggestedResponse("");
+          setHasSuggestedResponse(false);
+          setSuggestionApplied(false);
+          setSuggestionError(response.safety.explanation);
+          return;
+        }
         setPersistedSuggestedResponse(response.result);
         setHasSuggestedResponse(true);
         if (latestDraftRef.current === draftAtRequest) {
@@ -420,6 +432,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
                 </div>
                 {summaryLoading && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600" role="status">Generating an AI summary...</p>}
                 {summaryError && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{summaryError}</p>}
+                {summarySafety && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="note">{summarySafety.explanation}</p>}
                 {aiSummary ? <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5F8F6] p-4 text-sm leading-7 text-[#25354A]">{aiSummary}</p> : !summaryLoading && !summaryError && <p className="mt-4 text-sm text-slate-500">No summary generated yet</p>}
               </article>
 

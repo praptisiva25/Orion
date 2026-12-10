@@ -66,6 +66,8 @@ def chunk_passages(
                 page_number=passage.page_number,
                 section_heading=passage.section_heading,
                 jurisdiction=manifest.jurisdiction,
+                applicability=manifest.applicability,
+                approval_scope=manifest.approval_scope,
                 effective_date=manifest.effective_date,
                 expiry_date=manifest.expiry_date,
                 review_status=manifest.review_status,

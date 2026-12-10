@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
 using System.Security.Claims;
+using System.Text.Json;
 
 namespace BankingAPI.Controllers;
 
@@ -21,17 +22,20 @@ public class OfficerTicketsController : ControllerBase
     private readonly AuditLogService _auditLog;
     private readonly NotificationService _notifications;
     private readonly IAiTicketService _aiTicketService;
+    private readonly ILogger<OfficerTicketsController>? _logger;
 
     public OfficerTicketsController(
         ApplicationDbContext db,
         AuditLogService auditLog,
         NotificationService notifications,
-        IAiTicketService aiTicketService)
+        IAiTicketService aiTicketService,
+        ILogger<OfficerTicketsController>? logger = null)
     {
         _db = db;
         _auditLog = auditLog;
         _notifications = notifications;
         _aiTicketService = aiTicketService;
+        _logger = logger;
     }
 
     private int GetOfficerId()
@@ -83,8 +87,17 @@ public class OfficerTicketsController : ControllerBase
         if (fromDate.HasValue) query = query.Where(t => t.CreatedAt >= fromDate.Value);
         if (toDate.HasValue) query = query.Where(t => t.CreatedAt < toDate.Value.Date.AddDays(1));
         return Ok(await query.OrderByDescending(t => t.UpdatedAt).Select(t => new SupportTicketResponseDto
-        { Id = t.Id, UserId = t.UserId, AssignedOfficerId = t.AssignedOfficerId, Subject = t.Subject, Description = t.Description,
-          Status = t.Status, Priority = t.Priority, CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt }).ToListAsync());
+        {
+            Id = t.Id,
+            UserId = t.UserId,
+            AssignedOfficerId = t.AssignedOfficerId,
+            Subject = t.Subject,
+            Description = t.Description,
+            Status = t.Status,
+            Priority = t.Priority,
+            CreatedAt = t.CreatedAt,
+            UpdatedAt = t.UpdatedAt
+        }).ToListAsync());
     }
 
     [HttpPost("{id:int}/ai-summary")]
@@ -99,6 +112,7 @@ public class OfficerTicketsController : ControllerBase
     public async Task<IActionResult> GenerateNextBestAction(int id, CancellationToken cancellationToken)
     {
         var officerId = GetOfficerId();
+        var operationId = Guid.NewGuid().ToString("N");
         AiNextBestActionRequestDto request;
         int highWatermark;
         string sentimentState;
@@ -123,7 +137,15 @@ public class OfficerTicketsController : ControllerBase
                 .OrderByDescending(message => message.SentAt)
                 .ThenByDescending(message => message.Id)
                 .Take(100)
-                .Select(message => new { message.Id, message.Message })
+                .Select(message => new { message.Id, message.Message, message.SentAt })
+                .ToListAsync(cancellationToken);
+            var conversationMessages = await _db.TicketMessages
+                .AsNoTracking()
+                .Where(message => message.SupportTicketId == id)
+                .OrderByDescending(message => message.SentAt)
+                .ThenByDescending(message => message.Id)
+                .Take(100)
+                .Select(message => new { message.SenderRole, message.Message, message.SentAt })
                 .ToListAsync(cancellationToken);
             var includedMessageIds = customerMessages.Select(message => message.Id).ToArray();
             var initialSentimentJob = await _db.TicketSentimentJobs.AsNoTracking()
@@ -148,18 +170,10 @@ public class OfficerTicketsController : ControllerBase
                 .ThenByDescending(item => item.Id)
                 .Select(item => new { item.SentimentLabel, item.Confidence })
                 .FirstOrDefaultAsync(cancellationToken);
-            var customerLocation = await _db.CustomerProfiles.AsNoTracking()
-                .Where(profile => profile.UserId == ticket.UserId)
-                .Select(profile => new AiCustomerContextDto
-                {
-                    City = string.IsNullOrWhiteSpace(profile.City) ? null : profile.City.Trim(),
-                    State = string.IsNullOrWhiteSpace(profile.State) ? null : profile.State.Trim()
-                })
-                .FirstOrDefaultAsync(cancellationToken);
-
             request = new AiNextBestActionRequestDto
             {
                 TicketId = ticket.Id,
+                OperationId = operationId,
                 Subject = ticket.Subject,
                 Description = ticket.Description,
                 Status = ticket.Status,
@@ -167,14 +181,24 @@ public class OfficerTicketsController : ControllerBase
                 Messages = customerMessages
                     .AsEnumerable()
                     .Reverse()
-                    .Select(message => new AiCustomerMessageDto { SenderRole = "customer", Message = message.Message })
+                    .Select(message => new AiCustomerMessageDto { SenderRole = "customer", Message = message.Message, SentAt = message.SentAt })
+                    .ToList(),
+                SafetyMessages = conversationMessages
+                    .AsEnumerable()
+                    .Reverse()
+                    .Select(message => new AiConversationMessageDto
+                    {
+                        SenderRole = message.SenderRole.ToLowerInvariant(),
+                        Message = message.Message,
+                        SentAt = message.SentAt
+                    })
                     .ToList(),
                 LatestSentiment = latestSentiment is null ? null : new AiLatestSentimentDto
                 {
                     Label = latestSentiment.SentimentLabel.ToLowerInvariant(),
                     Confidence = latestSentiment.Confidence
                 },
-                CustomerContext = customerLocation
+                CustomerContext = null
             };
             highWatermark = customerMessages.Count == 0 ? 0 : customerMessages.Max(message => message.Id);
             sentimentState = latestSentiment is not null ? "Available" : initialSentimentJob is null
@@ -189,7 +213,10 @@ public class OfficerTicketsController : ControllerBase
             leaseSeconds: (int)TicketSentimentWorker.ComputeLeaseDuration(180).TotalSeconds,
             cancellationToken);
         if (nbaToken is null)
+        {
+            await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Rejected", "LeaseAlreadyOwned");
             return Conflict(new { message = "AI generation is already running for this ticket. Retry shortly." });
+        }
 
         try
         {
@@ -198,8 +225,17 @@ public class OfficerTicketsController : ControllerBase
                 result, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
             var saved = await TicketAiWorkflowCoordinator.CompleteStepAsync(
                 _db, workflow.Id, "Nba", nbaToken.Value, workerLease: null, resultJson, highWatermark, sentimentState, cancellationToken);
-            if (!saved) return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            if (!saved)
+            {
+                await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Rejected", "LeaseOwnershipLost",
+                    result.Safety?.Outcome, result.Safety?.ReasonCode,
+                    result.Recommendations.SelectMany(item => item.EvidenceReferences).Select(item => item.EvidenceId));
+                return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            }
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Succeeded", "OutputPersisted",
+                result.Safety?.Outcome, result.Safety?.ReasonCode,
+                result.Recommendations.SelectMany(item => item.EvidenceReferences).Select(item => item.EvidenceId));
             return Ok(result);
         }
         catch (AiTicketServiceException exception) when (!cancellationToken.IsCancellationRequested)
@@ -207,11 +243,13 @@ public class OfficerTicketsController : ControllerBase
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
                 workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Failed", $"AiHttp{exception.StatusCode}");
             return StatusCode(exception.StatusCode, new { message = exception.Message });
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             await ReleaseCancelledManualStepAsync(workflow.Id, "Nba", nbaToken.Value);
+            await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Cancelled", "RequestCancelled");
             throw;
         }
         catch
@@ -219,13 +257,14 @@ public class OfficerTicketsController : ControllerBase
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, "Nba", nbaToken.Value,
                 workerLease: null, "ManualGenerationFailure", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            await RecordAiOperationAsync(officerId, id, operationId, "Next Best Action", "Failed", "ManualGenerationFailure");
             return StatusCode(502, new { message = "Next Best Action generation failed." });
         }
     }
 
     private async Task<IActionResult> GenerateAiResultAsync(
         int ticketId,
-        Func<AiTicketContextRequestDto, CancellationToken, Task<string>> generate,
+        Func<AiTicketContextRequestDto, CancellationToken, Task<AiGeneratedTextResponseDto>> generate,
         string resultKind,
         CancellationToken cancellationToken)
     {
@@ -247,11 +286,14 @@ public class OfficerTicketsController : ControllerBase
             .OrderByDescending(message => message.SentAt)
             .ThenByDescending(message => message.Id)
             .Take(100)
-            .Select(message => new { message.Id, message.SenderRole, message.Message })
+            .Select(message => new { message.Id, message.SenderRole, message.Message, message.SentAt })
             .ToListAsync(cancellationToken);
 
+        var operationId = Guid.NewGuid().ToString("N");
         var request = new AiTicketContextRequestDto
         {
+            TicketId = ticketId,
+            OperationId = operationId,
             Subject = ticket.Subject,
             Description = ticket.Description,
             Messages = recentMessages
@@ -260,7 +302,8 @@ public class OfficerTicketsController : ControllerBase
                 .Select(message => new AiConversationMessageDto
                 {
                     SenderRole = message.SenderRole.ToLowerInvariant(),
-                    Message = message.Message
+                    Message = message.Message,
+                    SentAt = message.SentAt
                 })
                 .ToList()
         };
@@ -272,29 +315,49 @@ public class OfficerTicketsController : ControllerBase
             leaseSeconds: (int)TicketSentimentWorker.ComputeLeaseDuration(180).TotalSeconds,
             cancellationToken);
         if (stepToken is null)
+        {
+            await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Rejected", "LeaseAlreadyOwned");
             return Conflict(new { message = "AI generation is already running for this ticket. Retry shortly." });
+        }
 
         try
         {
-            var result = await generate(request, cancellationToken);
+            var generated = await generate(request, cancellationToken);
+            if (resultKind == "SuggestedResponse" && generated.Safety?.Outcome is not null and not "IN_SCOPE")
+            {
+                await ReleaseManualStepAsync(workflow.Id, step, stepToken.Value);
+                await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Rejected", "SafetyGate",
+                    generated.Safety.Outcome, generated.Safety.ReasonCode);
+                return Ok(generated);
+            }
+            var result = generated.Result;
             var highWatermark = recentMessages.Count == 0 ? 0 : recentMessages[0].Id;
             var saved = await TicketAiWorkflowCoordinator.CompleteStepAsync(
                 _db, workflow.Id, step, stepToken.Value, workerLease: null, result, highWatermark,
                 nbaSentimentState: null, cancellationToken);
-            if (!saved) return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            if (!saved)
+            {
+                await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Rejected", "LeaseOwnershipLost",
+                    generated.Safety?.Outcome, generated.Safety?.ReasonCode);
+                return Conflict(new { message = "AI generation ownership expired. Retry the request." });
+            }
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
-            return Ok(new AiGeneratedTextResponseDto { Result = result });
+            await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Succeeded", "OutputPersisted",
+                generated.Safety?.Outcome, generated.Safety?.ReasonCode);
+            return Ok(generated);
         }
         catch (AiTicketServiceException exception) when (!cancellationToken.IsCancellationRequested)
         {
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
                 workerLease: null, $"AiHttp{exception.StatusCode}", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Failed", $"AiHttp{exception.StatusCode}");
             return StatusCode(exception.StatusCode, new { message = exception.Message });
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             await ReleaseCancelledManualStepAsync(workflow.Id, step, stepToken.Value);
+            await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Cancelled", "RequestCancelled");
             throw;
         }
         catch
@@ -302,6 +365,7 @@ public class OfficerTicketsController : ControllerBase
             await TicketAiWorkflowCoordinator.FailStepAsync(_db, workflow.Id, step, stepToken.Value,
                 workerLease: null, "ManualGenerationFailure", manual: true, cancellationToken);
             await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(_db, workflow.Id, cancellationToken);
+            await RecordAiOperationAsync(officerId, ticketId, operationId, resultKind, "Failed", "ManualGenerationFailure");
             return StatusCode(502, new { message = "AI generation failed." });
         }
     }
@@ -331,6 +395,52 @@ public class OfficerTicketsController : ControllerBase
         catch (Exception)
         {
             // The lease expires and can be reclaimed if this bounded cleanup cannot reach the database.
+        }
+    }
+
+    private async Task ReleaseManualStepAsync(long workflowId, string step, Guid token)
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        if (await TicketAiWorkflowCoordinator.ReleaseManualStepAsync(
+                _db, workflowId, step, token, cleanup.Token))
+        {
+            await TicketAiWorkflowCoordinator.RecalculateManualAggregateAsync(
+                _db, workflowId, cleanup.Token);
+        }
+    }
+
+    private async Task RecordAiOperationAsync(
+        int officerId,
+        int ticketId,
+        string operationId,
+        string operation,
+        string outcome,
+        string stage,
+        string? safetyOutcome = null,
+        string? safetyReason = null,
+        IEnumerable<string>? evidenceIds = null)
+    {
+        var metadata = new
+        {
+            operation_id = operationId,
+            operation,
+            provider = "FastAPI/Groq",
+            model_version = "Provider-managed; see AI service operation audit",
+            verification = outcome == "Succeeded" ? "OutputValidationPassed" : "NotConfirmed",
+            safety_outcome = safetyOutcome,
+            safety_reason = safetyReason,
+            evidence_ids = (evidenceIds ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct().Take(4).ToArray(),
+            outcome,
+            stage
+        };
+        try
+        {
+            await _auditLog.LogAsync(officerId, $"AI {operation} {outcome}", "SupportTicket", ticketId,
+                JsonSerializer.Serialize(metadata));
+        }
+        catch (Exception)
+        {
+            _logger?.LogWarning("AI operation audit write failed; operation_id={OperationId} ticket_id={TicketId}.", operationId, ticketId);
         }
     }
 

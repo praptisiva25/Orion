@@ -21,6 +21,7 @@ import type {
   AdminSentimentTrends,
   AdminTicketSentimentInsightsPage,
   NextBestActionResponse,
+  AiGeneratedTextResponse,
   TicketAiWorkflowResponse,
 } from "@/types/banking";
 
@@ -281,10 +282,10 @@ export const bankingApi = {
         apiRequest<TicketAiWorkflowResponse>(`/api/tickets/${id}/ai-results`, { signal }),
 
     generateOfficerTicketSummary: (id: number, signal?: AbortSignal) =>
-        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/ai-summary`, { method: "POST", signal }),
+        apiRequest<AiGeneratedTextResponse>(`/api/officer/tickets/${id}/ai-summary`, { method: "POST", signal }),
 
     generateOfficerSuggestedResponse: (id: number, signal?: AbortSignal) =>
-        apiRequest<{ result: string }>(`/api/officer/tickets/${id}/suggested-response`, { method: "POST", signal }),
+        apiRequest<AiGeneratedTextResponse>(`/api/officer/tickets/${id}/suggested-response`, { method: "POST", signal }),
 
   generateOfficerTicketNextBestAction: (id: number, signal?: AbortSignal) =>
     apiRequest<NextBestActionResponse>(`/api/officer/tickets/${id}/next-best-action`, { method: "POST", signal }),

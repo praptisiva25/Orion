@@ -14,7 +14,8 @@ def to_minimized_context(ticket: TicketContext) -> str:
             "description": redact_sensitive_text(ticket.description),
             "conversation": [
                 {
-                    "sender": message.sender_role,
+                    "sender_role": message.sender_role,
+                    "sent_at": message.sent_at.isoformat() if message.sent_at else None,
                     "text": redact_sensitive_text(message.message),
                 }
                 for message in ticket.messages
