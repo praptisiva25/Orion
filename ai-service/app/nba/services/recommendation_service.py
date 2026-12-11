@@ -21,6 +21,7 @@ from app.nba.schemas.recommendations import (
 )
 from app.providers.base import LLMProvider, ProviderError
 from app.services.redaction import redact_sensitive_text
+from app.services.safety import validate_untrusted_ticket_text
 
 
 GENERAL_GUIDANCE_DISCLAIMER = (
@@ -305,6 +306,8 @@ class NextBestActionService:
         self._retriever = retriever or _default_retriever()
 
     async def generate(self, request: NextBestActionRequest) -> NextBestActionResponse:
+        # Validate before retrieval so malicious ticket text never reaches embeddings.
+        validate_untrusted_ticket_text([request.subject, request.description, *(message.message for message in request.messages)])
         query = " ".join([request.subject, request.description, *(message.message for message in request.messages)])
         passages, _ = self._retriever.retrieve_with_status(redact_sensitive_text(query), top_k=5)
         evidence_by_id = {_evidence_id(passage): _reference(passage) for passage in passages}
