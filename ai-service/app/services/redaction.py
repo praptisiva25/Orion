@@ -13,16 +13,16 @@ _SENSITIVE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?<![A-Z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Z0-9])", re.IGNORECASE), "[REDACTED PAN]"),
     (re.compile(r"(?<!\d)(?:\d{4}[ -]?){2}\d{4}(?!\d)"), "[REDACTED AADHAAR OR ID NUMBER]"),
     (re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.IGNORECASE), "[REDACTED IFSC]"),
-    (re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.IGNORECASE), "[REDACTED BANK IDENTIFIER]"),
     # Payment card numbers, including common space/hyphen groupings.
     (re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"), "[REDACTED CARD OR ACCOUNT NUMBER]"),
     # Email and phone identifiers.
     (re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b"), "[REDACTED EMAIL]"),
-    (re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)"), "[REDACTED PHONE OR NUMBER]"),
     # Explicitly labelled account identifiers, including alphanumeric account IDs.
     (re.compile(r"\b(account|acct|card)\s*(?:number|no\.?|#|:|=)\s*[A-Z0-9-]{5,}", re.IGNORECASE), r"\1 [REDACTED]"),
-    # Labeled personal details in free text.
-    (re.compile(r"\b(customer|account holder|cardholder)\s+name\s*[:=]\s*[^,;\n]+", re.IGNORECASE), r"\1 name: [REDACTED]"),
+    (re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)"), "[REDACTED PHONE OR NUMBER]"),
+    # Natural-language name introductions and labelled personal details.
+    (re.compile(r"(?i:(my name is|customer name is|account holder name is))\s+[A-Z][a-zA-Z'’\-]*(?:\s+[A-Z][a-zA-Z'’\-]*){0,2}"), r"\1 [REDACTED NAME]"),
+    (re.compile(r"\b(customer|account holder|cardholder)\s+name\s*[:=]\s*[^,;\n]+", re.IGNORECASE), r"\1 name: [REDACTED NAME]"),
     (re.compile(r"\b(address|residential address|mailing address)\s*[:=]\s*[^;\n]+", re.IGNORECASE), r"\1: [REDACTED ADDRESS]"),
     (re.compile(r"\b(date of birth|dob)\s*[:=]\s*[^,;\n]+", re.IGNORECASE), r"\1: [REDACTED DATE]"),
     # Secrets and authentication material.

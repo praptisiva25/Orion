@@ -8,6 +8,7 @@ from app.api.routes.tickets import get_provider
 from app.nba.schemas.recommendations import NextBestActionRequest, NextBestActionResponse
 from app.nba.services.recommendation_service import NextBestActionService
 from app.providers.base import LLMProvider, ProviderError
+from app.services.safety import UnsafeTicketContentError, validate_untrusted_ticket_text
 
 
 router = APIRouter(prefix="/v1/nba", tags=["next-best-action"])
@@ -21,8 +22,13 @@ async def generate_next_best_actions(
     provider: LLMProvider = Depends(get_provider),
 ) -> NextBestActionResponse:
     try:
+        validate_untrusted_ticket_text(
+            [context.subject, context.description, *(message.message for message in context.messages)]
+        )
         async with request.app.state.generation_limiter:
             return await NextBestActionService(provider).generate(context)
+    except UnsafeTicketContentError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
     except ProviderError as error:
         logger.warning(
             "NBA generation failed; stage=%s upstream_status_code=%s",

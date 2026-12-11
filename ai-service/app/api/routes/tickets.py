@@ -7,6 +7,7 @@ from app.providers.base import LLMProvider, ProviderError
 from app.providers.groq_provider import GroqProvider
 from app.schemas.tickets import GeneratedText, TicketContext
 from app.services.response_generation import SuggestedResponseService
+from app.services.safety import UnsafeTicketContentError
 from app.services.summarization import TicketSummarizationService
 
 router = APIRouter(prefix="/v1/tickets", tags=["ticket-ai"])
@@ -22,6 +23,8 @@ async def summarize_ticket(ticket: TicketContext, request: Request, provider: LL
         async with request.app.state.generation_limiter:
             result = await TicketSummarizationService(provider).summarize(ticket)
             return GeneratedText(result=result)
+    except UnsafeTicketContentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except Exception:
@@ -38,6 +41,8 @@ async def suggest_response(ticket: TicketContext, request: Request, provider: LL
             if len(result) > 3000:
                 raise ProviderError("AI provider returned a response that exceeds the message limit.")
             return GeneratedText(result=result)
+    except UnsafeTicketContentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except Exception:
