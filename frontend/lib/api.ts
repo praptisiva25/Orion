@@ -63,11 +63,21 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers,
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${endpoint}`, {
+      ...options,
+      headers,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw new Error(
+      typeof navigator !== "undefined" && !navigator.onLine
+        ? "You're currently offline. Check your internet connection and try again."
+        : "We couldn't connect to Orion Bank. Please try again in a moment."
+    );
+  }
 
   const responseText = await response.text();
 
@@ -83,14 +93,20 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let message = `Request failed (${response.status}).`;
-    if (typeof data === "string" && data.trim()) {
+    if (response.status === 401) {
+      message = "Your session has expired. Please sign in again.";
+    } else if (response.status === 503 || response.status === 502 || response.status === 504) {
+      message = "Orion Bank is temporarily unavailable. Please try again in a moment.";
+    } else if (response.status >= 500) {
+      message = "Something went wrong while processing your request. Please try again. If the problem continues, contact support.";
+    } else if (typeof data === "string" && data.trim() && !data.includes(" at ") && !data.includes("System.") && !data.includes(" ---> ")) {
       message = data;
     } else if (Array.isArray(data)) {
       message = data.filter((item): item is string => typeof item === "string").join(" ") || message;
     } else if (typeof data === "object" && data !== null) {
-      if ("message" in data && typeof data.message === "string") message = data.message;
-      else if ("detail" in data && typeof data.detail === "string") message = data.detail;
-      else if ("title" in data && typeof data.title === "string") message = data.title;
+      if ("message" in data && typeof data.message === "string" && !data.message.includes(" at ") && !data.message.includes("System.")) message = data.message;
+      else if ("detail" in data && typeof data.detail === "string" && !data.detail.includes(" at ") && !data.detail.includes("System.")) message = data.detail;
+      else if ("title" in data && typeof data.title === "string" && !data.title.includes("System.")) message = data.title;
       else if ("errors" in data && Array.isArray(data.errors)) {
         message = data.errors.filter((item): item is string => typeof item === "string").join(" ") || message;
       }
@@ -107,10 +123,20 @@ async function apiFileRequest(endpoint: string): Promise<Blob> {
   const token = typeof window !== "undefined"
     ? sessionStorage.getItem("token")
     : null;
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${endpoint}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw new Error(
+      typeof navigator !== "undefined" && !navigator.onLine
+        ? "You're currently offline. Check your internet connection and try again."
+        : "We couldn't connect to Orion Bank. Please try again in a moment."
+    );
+  }
   if (!response.ok) {
     let message = `Request failed (${response.status}).`;
     try {

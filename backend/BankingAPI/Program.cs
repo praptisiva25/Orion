@@ -183,8 +183,12 @@ builder.Services.AddHttpClient<ISentimentAnalysisClient, SentimentAnalysisClient
 builder.Services.AddHttpClient<BankingAPI.Controllers.AdminKnowledgeBaseController>((services, client) =>
 {
     var options = services.GetRequiredService<IOptions<AiServiceOptions>>().Value;
-    if (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme is "http" or "https")
-        client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/') ? options.BaseUrl : options.BaseUrl + "/");
+    var configuredBaseUrl = string.IsNullOrWhiteSpace(options.BaseUrl)
+        ? "http://127.0.0.1:8001/"
+        : options.BaseUrl.Trim();
+    if (Uri.TryCreate(configuredBaseUrl, UriKind.Absolute, out var baseUri) &&
+        (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps))
+        client.BaseAddress = new Uri(configuredBaseUrl.EndsWith('/') ? configuredBaseUrl : configuredBaseUrl + "/");
     client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds is >= 1 and <= 180 ? options.TimeoutSeconds : 75);
 }).RedactLoggedHeaders(["Authorization"]);
 builder.Services.AddHostedService<TicketSentimentWorker>();
@@ -192,6 +196,20 @@ builder.Services.AddHostedService<TicketSentimentWorker>();
 builder.Services.AddControllers();
 
 var app = builder.Build();
+
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerPathFeature>()?.Error;
+    var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
+    logger.LogError(exception, "Unhandled request error.");
+
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    context.Response.ContentType = "application/json";
+    await context.Response.WriteAsJsonAsync(new
+    {
+        message = "Something went wrong while processing your request. Please try again. If the problem continues, contact support."
+    });
+}));
 
 if (app.Environment.IsDevelopment())
 {

@@ -37,8 +37,18 @@ public sealed class AdminKnowledgeBaseController(HttpClient client, IOptions<Ser
 
     private async Task<IActionResult> ForwardAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (_options.InternalServiceKey.Length < 32)
-            return StatusCode(503, new { message = "Knowledge-base service is not configured." });
+        if (string.IsNullOrWhiteSpace(_options.InternalServiceKey) ||
+            _options.InternalServiceKey.Length < 32 ||
+            client.BaseAddress is null ||
+            (client.BaseAddress.Scheme != Uri.UriSchemeHttp && client.BaseAddress.Scheme != Uri.UriSchemeHttps))
+        {
+            request.Dispose();
+            return StatusCode(503, new
+            {
+                message = "Knowledge Base is not configured correctly. Please check the AI service URL and try again."
+            });
+        }
+
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.InternalServiceKey);
         try
         {
@@ -51,7 +61,18 @@ public sealed class AdminKnowledgeBaseController(HttpClient client, IOptions<Ser
         }
         catch (HttpRequestException)
         {
-            return StatusCode(502, new { message = "Knowledge-base service is unavailable." });
+            return StatusCode(502, new { message = "Knowledge Base is temporarily unavailable. Please try again shortly." });
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(504, new { message = "Knowledge Base took too long to respond. Please try again." });
+        }
+        catch (InvalidOperationException)
+        {
+            return StatusCode(503, new
+            {
+                message = "Knowledge Base is not configured correctly. Please check the AI service URL and try again."
+            });
         }
     }
 }

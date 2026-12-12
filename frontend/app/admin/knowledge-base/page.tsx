@@ -25,11 +25,12 @@ export default function KnowledgeBasePage() {
     event.preventDefault(); if (!file) { setError("Choose a PDF to upload."); return; }
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) { setError("Only PDF files are accepted."); return; }
     setBusy(true); setError(""); setNotice("");
-    const nullable = (value: string) => value || null;
-    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-    const content_hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const manifest = { ...form, canonical_url: nullable(form.canonical_url), publication_date: nullable(form.publication_date), updated_date: nullable(form.updated_date), effective_date: nullable(form.effective_date), expiry_date: nullable(form.expiry_date), reviewer: nullable(form.reviewer), approval_date: nullable(form.approval_date), approval_scope: nullable(form.approval_scope), content_hash, scenario_tags: form.scenario_tags.split(",").map((tag) => tag.trim()).filter(Boolean) };
-    try { const result = await bankingApi.uploadKnowledgeBaseDocument(file, manifest); setNotice(`${result.message} ${result.chunk_count} chunks prepared; ${result.indexed_count} indexed (${result.review_status}).`); setFile(null); await load(); }
+    try {
+      const nullable = (value: string) => value || null;
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const content_hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const manifest = { ...form, canonical_url: nullable(form.canonical_url), publication_date: nullable(form.publication_date), updated_date: nullable(form.updated_date), effective_date: nullable(form.effective_date), expiry_date: nullable(form.expiry_date), reviewer: nullable(form.reviewer), approval_date: nullable(form.approval_date), approval_scope: nullable(form.approval_scope), content_hash, scenario_tags: form.scenario_tags.split(",").map((tag) => tag.trim()).filter(Boolean) };
+      const result = await bankingApi.uploadKnowledgeBaseDocument(file, manifest); setNotice(`${result.message} ${result.chunk_count} chunks prepared; ${result.indexed_count} indexed (${result.review_status}).`); setFile(null); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "Upload failed."); } finally { setBusy(false); }
   }
 
