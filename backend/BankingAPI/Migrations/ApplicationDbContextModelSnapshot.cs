@@ -99,6 +99,8 @@ namespace BankingAPI.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("BankingAPI.Models.OfficerDepartment", b => { b.Property<int>("OfficerId").HasColumnType("integer"); b.Property<string>("Department").IsRequired().HasMaxLength(50).HasColumnType("character varying(50)"); b.HasKey("OfficerId", "Department"); b.HasIndex("Department"); b.ToTable("OfficerDepartments"); });
+
             modelBuilder.Entity("BankingAPI.Models.AuditLog", b =>
                 {
                     b.Property<int>("Id")
@@ -316,6 +318,8 @@ namespace BankingAPI.Migrations
                     b.ToTable("Notifications");
                 });
 
+            modelBuilder.Entity("BankingAPI.Models.OfficerDepartment", b => { b.HasOne("BankingAPI.Models.ApplicationUser", null).WithMany().HasForeignKey("OfficerId").OnDelete(DeleteBehavior.Cascade).IsRequired(); });
+
             modelBuilder.Entity("BankingAPI.Models.ProductApplication", b =>
                 {
                     b.Property<int>("Id")
@@ -384,6 +388,8 @@ namespace BankingAPI.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("character varying(3000)");
 
+                    b.Property<string>("Department").IsRequired().HasMaxLength(50).HasColumnType("character varying(50)");
+
                     b.Property<string>("Priority")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -411,6 +417,8 @@ namespace BankingAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AssignedOfficerId");
+
+                    b.HasIndex("Department", "Status");
 
                     b.HasIndex("UserId");
 

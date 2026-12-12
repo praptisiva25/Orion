@@ -122,6 +122,9 @@ public sealed class AiTicketService : IAiTicketService
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 throw new AiTicketServiceException(503, "AI service is busy. Please try again shortly.");
 
+            if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+                throw new AiTicketServiceException(422, "Invalid ticket content. Your message was flagged by our security checks. Please review it and submit a valid support request.");
+
             if (!response.IsSuccessStatusCode)
                 throw new AiTicketServiceException(502, "AI generation failed.");
 

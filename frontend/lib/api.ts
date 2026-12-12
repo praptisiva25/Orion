@@ -160,8 +160,9 @@ export const bankingApi = {
     apiRequest<{ message: string; id: number; isActive: boolean }>(`/api/admin/customers/${id}/status?isActive=${isActive}`, { method: "PUT" }),
 
   getAdminOfficers: () => apiRequest<AdminOfficer[]>("/api/admin/officers"),
-  createAdminOfficer: (data: { fullName: string; email: string; password: string }) =>
+  createAdminOfficer: (data: { fullName: string; email: string; password: string; departments: string[] }) =>
     apiRequest<{ message: string; officerId: number; fullName: string; email: string; role: string }>("/api/admin/officers", { method: "POST", body: JSON.stringify(data) }),
+  updateAdminOfficerDepartments: (id: number, departments: string[]) => apiRequest<{ message: string; officerId: number; departments: string[] }>(`/api/admin/officers/${id}/departments`, { method: "PUT", body: JSON.stringify({ departments }) }),
   setAdminOfficerStatus: (id: number, isActive: boolean) =>
     apiRequest<{ message: string; officerId: number; isActive: boolean }>(`/api/admin/officers/${id}/status?isActive=${isActive}`, { method: "PUT" }),
 

@@ -92,6 +92,7 @@ export interface AdminOfficer {
   email: string;
   isActive: boolean;
   createdAt: string;
+  departments: string[];
 }
 
 export interface AdminActivity {
@@ -195,6 +196,7 @@ export interface SupportTicket {
   description: string;
   status: string;
   priority: string;
+  department: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -212,6 +214,7 @@ export interface CreateTicketRequest {
   subject: string;
   description: string;
   priority: string;
+  department: string;
 }
 
 export interface OfficerTicketUpdate {

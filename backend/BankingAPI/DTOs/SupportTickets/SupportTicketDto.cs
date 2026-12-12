@@ -11,6 +11,9 @@ public class CreateSupportTicketRequestDto
     [Required, MaxLength(3000)]
     public string Description { get; set; } = string.Empty;
 
+    [MaxLength(50)]
+    public string Department { get; set; } = "General Support";
+
     [RegularExpression("^(Low|Normal|High|Urgent)$")]
     public string Priority { get; set; } = "Normal";
 }
@@ -37,6 +40,7 @@ public class SupportTicketResponseDto
     public string Description { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string Priority { get; set; } = string.Empty;
+    public string Department { get; set; } = "General Support";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

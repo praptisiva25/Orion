@@ -12,6 +12,7 @@ public class AdminSupportTicketDto
     public string Description { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public string Priority { get; set; } = string.Empty;
+    public string Department { get; set; } = "General Support";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

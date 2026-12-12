@@ -60,6 +60,7 @@ public class OfficerTicketsController : ControllerBase
                 Description = t.Description,
                 Status = t.Status,
                 Priority = t.Priority,
+                Department = t.Department,
                 CreatedAt = t.CreatedAt,
                 UpdatedAt = t.UpdatedAt
             })
@@ -84,7 +85,7 @@ public class OfficerTicketsController : ControllerBase
         if (toDate.HasValue) query = query.Where(t => t.CreatedAt < toDate.Value.Date.AddDays(1));
         return Ok(await query.OrderByDescending(t => t.UpdatedAt).Select(t => new SupportTicketResponseDto
         { Id = t.Id, UserId = t.UserId, AssignedOfficerId = t.AssignedOfficerId, Subject = t.Subject, Description = t.Description,
-          Status = t.Status, Priority = t.Priority, CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt }).ToListAsync());
+          Status = t.Status, Priority = t.Priority, Department = t.Department, CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt }).ToListAsync());
     }
 
     [HttpPost("{id:int}/ai-summary")]
@@ -354,6 +355,7 @@ public class OfficerTicketsController : ControllerBase
                 Description = t.Description,
                 Status = t.Status,
                 Priority = t.Priority,
+                Department = t.Department,
                 CreatedAt = t.CreatedAt,
                 UpdatedAt = t.UpdatedAt
             })

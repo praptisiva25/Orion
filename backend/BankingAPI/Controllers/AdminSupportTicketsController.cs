@@ -48,6 +48,7 @@ public class AdminSupportTicketsController : ControllerBase
                         Description = ticket.Description,
                         Status = ticket.Status,
                         Priority = ticket.Priority,
+                        Department = ticket.Department,
                         CreatedAt = ticket.CreatedAt,
                         UpdatedAt = ticket.UpdatedAt
                     };
@@ -95,6 +96,7 @@ public class AdminSupportTicketsController : ControllerBase
                                 Description = item.Description,
                                 Status = item.Status,
                                 Priority = item.Priority,
+                                Department = item.Department,
                                 CreatedAt = item.CreatedAt,
                                 UpdatedAt = item.UpdatedAt
                             }).FirstOrDefaultAsync();

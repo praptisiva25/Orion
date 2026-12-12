@@ -20,6 +20,9 @@ public class SupportTicket
     [MaxLength(30)]
     public string Status { get; set; } = "Open";
 
+    [MaxLength(50)]
+    public string Department { get; set; } = "General Support";
+
     [MaxLength(20)]
     public string Priority { get; set; } = "Normal";
 

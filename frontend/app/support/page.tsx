@@ -13,6 +13,7 @@ export default function SupportPage() {
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("Normal");
+  const [department, setDepartment] = useState("General Support");
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [conversationLoading, setConversationLoading] = useState(false);
@@ -57,11 +58,12 @@ export default function SupportPage() {
     setError("");
 
     try {
-      await bankingApi.createTicket({ subject, description, priority });
+      await bankingApi.createTicket({ subject, description, priority, department });
 
       setSubject("");
       setDescription("");
       setPriority("Normal");
+      setDepartment("General Support");
       setMessage("Your support ticket has been created.");
       await loadTickets();
     } catch (err) {
@@ -194,6 +196,9 @@ export default function SupportPage() {
             </p>
           )}
 
+          <label className="mt-5 block text-sm text-slate-600">Department</label>
+          <select value={department} onChange={(e) => setDepartment(e.target.value)} className={fieldClass}><option>Cards &amp; Payments</option><option>Accounts &amp; Transfers</option><option>Loans &amp; Credit</option><option>Digital Banking</option><option>KYC &amp; Profile</option><option>General Support</option></select>
+
           <label className="mt-5 block text-sm text-slate-600">Priority</label>
           <select
             value={priority}
@@ -266,7 +271,7 @@ export default function SupportPage() {
                   </p>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-400">
-                    <span>Priority: {ticket.priority}</span>
+                    <span>{ticket.department} · Priority: {ticket.priority}</span>
                     <span>
                       {new Date(ticket.createdAt).toLocaleDateString("en-IN")}
                     </span>

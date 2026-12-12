@@ -56,12 +56,15 @@ public class SupportTicketsController : ControllerBase
             });
         }
 
+        var department = request.Department?.Trim();
+        if (string.IsNullOrWhiteSpace(department) || !SupportDepartmentCatalog.All.Contains(department)) return BadRequest(new { message = "Select a valid support department." });
         var ticket = new SupportTicket
         {
             UserId = userId,
             Subject = request.Subject.Trim(),
             Description = request.Description.Trim(),
             Priority = request.Priority,
+            Department = department,
             Status = "Open",
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
@@ -69,6 +72,14 @@ public class SupportTicketsController : ControllerBase
 
         await using (var transaction = await _db.Database.BeginTransactionAsync(cancellationToken))
         {
+            await _db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(947281)", cancellationToken);
+            var eligibleOfficers = from membership in _db.OfficerDepartments
+                join officer in _db.Users on membership.OfficerId equals officer.Id
+                join userRole in _db.UserRoles on officer.Id equals userRole.UserId
+                join role in _db.Roles on userRole.RoleId equals role.Id
+                where membership.Department == department && officer.IsActive && role.Name == "Officer"
+                select officer.Id;
+            ticket.AssignedOfficerId = await eligibleOfficers.OrderBy(officerId => _db.SupportTickets.Count(existing => existing.AssignedOfficerId == officerId && existing.Status != "Resolved" && existing.Status != "Closed")).ThenBy(officerId => officerId).Select(officerId => (int?)officerId).FirstOrDefaultAsync(cancellationToken);
             _db.SupportTickets.Add(ticket);
             await _db.SaveChangesAsync(cancellationToken);
             _db.TicketSentimentJobs.Add(new TicketSentimentJob
@@ -106,6 +117,7 @@ public class SupportTicketsController : ControllerBase
                 Description = ticket.Description,
                 Status = ticket.Status,
                 Priority = ticket.Priority,
+                Department = ticket.Department,
                 CreatedAt = ticket.CreatedAt,
                 UpdatedAt = ticket.UpdatedAt
             }
@@ -131,6 +143,7 @@ public class SupportTicketsController : ControllerBase
                 Description = t.Description,
                 Status = t.Status,
                 Priority = t.Priority,
+                Department = t.Department,
                 CreatedAt = t.CreatedAt,
                 UpdatedAt = t.UpdatedAt
             })
@@ -157,6 +170,7 @@ public class SupportTicketsController : ControllerBase
                 Description = t.Description,
                 Status = t.Status,
                 Priority = t.Priority,
+                Department = t.Department,
                 CreatedAt = t.CreatedAt,
                 UpdatedAt = t.UpdatedAt
             })

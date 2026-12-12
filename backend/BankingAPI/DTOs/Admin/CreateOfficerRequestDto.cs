@@ -17,4 +17,7 @@ public class CreateOfficerRequestDto
     [Required]
     [MinLength(12)]
     public string Password { get; set; } = string.Empty;
+    [Required, MinLength(1)] public List<string> Departments { get; set; } = new();
 }
+public class UpdateOfficerDepartmentsRequestDto { [Required, MinLength(1)] public List<string> Departments { get; set; } = new(); }
+

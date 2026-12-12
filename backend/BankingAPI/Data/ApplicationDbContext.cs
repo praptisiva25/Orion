@@ -24,6 +24,7 @@ namespace BankingAPI.Data
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+        public DbSet<OfficerDepartment> OfficerDepartments => Set<OfficerDepartment>();
         public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
         public DbSet<TicketSentimentJob> TicketSentimentJobs => Set<TicketSentimentJob>();
         public DbSet<TicketSentiment> TicketSentiments => Set<TicketSentiment>();
@@ -84,6 +85,9 @@ namespace BankingAPI.Data
             .HasForeignKey(t => t.AssignedOfficerId)
             .OnDelete(DeleteBehavior.Restrict);
             
+            modelBuilder.Entity<OfficerDepartment>(entity => { entity.HasKey(item => new { item.OfficerId, item.Department }); entity.Property(item => item.Department).HasMaxLength(50); entity.HasIndex(item => item.Department); entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.OfficerId).OnDelete(DeleteBehavior.Cascade); });
+            modelBuilder.Entity<SupportTicket>().HasIndex(ticket => new { ticket.Department, ticket.Status });
+
             modelBuilder.Entity<TicketMessage>()
             .HasOne<SupportTicket>()
             .WithMany()

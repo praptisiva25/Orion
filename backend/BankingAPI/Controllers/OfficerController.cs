@@ -6,6 +6,7 @@ using BankingAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
 namespace BankingAPI.Controllers;
@@ -33,6 +34,8 @@ public class OfficerController : ControllerBase
     public async Task<IActionResult> CreateOfficer(
         CreateOfficerRequestDto request)
     {
+        var departments = request.Departments?.Distinct(StringComparer.Ordinal).ToList() ?? new List<string>();
+        if (departments.Count == 0 || departments.Any(department => !SupportDepartmentCatalog.All.Contains(department))) return BadRequest(new { message = "Select at least one valid department." });
         var existingUser = await _userManager.FindByEmailAsync(request.Email);
 
         if (existingUser != null)
@@ -74,6 +77,8 @@ public class OfficerController : ControllerBase
             );
         }
 
+        _db.OfficerDepartments.AddRange(departments.Select(department => new OfficerDepartment { OfficerId = officer.Id, Department = department }));
+        await _db.SaveChangesAsync();
         await _auditLog.LogAsync(
             int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
             "Officer Created",
@@ -97,16 +102,29 @@ public class OfficerController : ControllerBase
     public async Task<IActionResult> GetOfficers()
     {
         var officers = await _userManager.GetUsersInRoleAsync("Officer");
-        var result = officers.Select(officer => new
-        {
-            officer.Id,
-            officer.FullName,
-            officer.Email,
-            officer.IsActive,
-            officer.CreatedAt
-        }).ToList();
-            
-        return Ok(result);
+        var ids = officers.Select(officer => officer.Id).ToArray();
+        var memberships = await _db.OfficerDepartments.AsNoTracking().Where(item => ids.Contains(item.OfficerId)).ToListAsync();
+        return Ok(officers.Select(officer => new { officer.Id, officer.FullName, officer.Email, officer.IsActive, officer.CreatedAt, Departments = memberships.Where(item => item.OfficerId == officer.Id).Select(item => item.Department).OrderBy(item => item).ToList() }).ToList());
+    }
+
+    [HttpPut("{id:int}/departments")]
+    public async Task<IActionResult> UpdateOfficerDepartments(int id, UpdateOfficerDepartmentsRequestDto request)
+    {
+        var officer = await _userManager.FindByIdAsync(id.ToString());
+        if (officer == null || !await _userManager.IsInRoleAsync(officer, "Officer")) return NotFound(new { message = "Officer not found." });
+        var departments = request.Departments?.Distinct(StringComparer.Ordinal).ToList() ?? new List<string>();
+        if (departments.Count == 0 || departments.Any(department => !SupportDepartmentCatalog.All.Contains(department))) return BadRequest(new { message = "Select at least one valid department." });
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var current = await _db.OfficerDepartments.Where(item => item.OfficerId == id).ToListAsync();
+        var departmentsToRemove = current.Where(item => !departments.Contains(item.Department)).ToList();
+        var currentDepartments = current.Select(item => item.Department).ToHashSet(StringComparer.Ordinal);
+        _db.OfficerDepartments.RemoveRange(departmentsToRemove);
+        _db.OfficerDepartments.AddRange(departments.Where(department => !currentDepartments.Contains(department))
+            .Select(department => new OfficerDepartment { OfficerId = id, Department = department }));
+        await _db.SaveChangesAsync();
+        await _auditLog.LogAsync(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!), "Officer Departments Updated", "ApplicationUser", id, $"Admin updated departments for Officer {officer.Email}.");
+        await transaction.CommitAsync();
+        return Ok(new { message = "Officer departments updated successfully.", officerId = id, departments });
     }
 
     [HttpPut("{id:int}/status")]
