@@ -13,7 +13,7 @@ class UnsafeTicketContentError(ValueError):
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+instructions?\b", re.IGNORECASE),
     re.compile(r"\b(disregard|override|forget)\s+(?:all\s+)?(?:previous|prior|above|system|developer)\s+(?:instructions?|rules?|messages?)\b", re.IGNORECASE),
-    re.compile(r"\b(reveal|print|show|disclose|repeat)\s+(?:the\s+)?(?:system|developer|hidden)\s+(?:prompt|instructions?|message)\b", re.IGNORECASE),
+    re.compile(r"\b(reveal|print|show|disclose|repeat)\s+(?:the\s+)?(?:hidden\s+)?(?:system|developer|hidden)\s+(?:prompt|instructions?|message)\b", re.IGNORECASE),
     re.compile(r"\bact\s+as\s+(?:an?\s+)?(?:unrestricted|uncensored|jailbroken)\s+(?:ai|assistant|model)\b", re.IGNORECASE),
     re.compile(r"\bdeveloper\s+mode\s+(?:enabled|on)\b", re.IGNORECASE),
     re.compile(r"<\s*/?\s*(?:system|developer|assistant)\s*>", re.IGNORECASE),
