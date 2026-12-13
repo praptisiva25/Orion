@@ -30,15 +30,19 @@ export default function OfficerShell({
   useEffect(() => {
     async function initialize() {
       if (!sessionStorage.getItem("token")) {
-        router.replace("/login");
+        router.replace("/login/officer");
         return;
       }
 
       try {
         const currentUser = await bankingApi.getCurrentUser();
 
-        if (!currentUser.roles.includes("Officer")) {
-          router.replace("/");
+        const roles = currentUser.roles.map((role) => role.toLowerCase());
+        if (!roles.includes("officer")) {
+          router.replace(
+            roles.includes("admin") ? "/admin" :
+            roles.includes("customer") ? "/" : "/login"
+          );
           return;
         }
 
@@ -47,7 +51,7 @@ export default function OfficerShell({
         if (error instanceof ApiError && error.status === 401) {
           sessionStorage.removeItem("token");
           sessionStorage.removeItem("user");
-          router.replace("/login");
+          router.replace("/login/officer");
         }
       } finally {
         setLoading(false);
@@ -60,7 +64,7 @@ export default function OfficerShell({
   function logout() {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("user");
-    router.replace("/login");
+    router.replace("/login/officer");
   }
 
   if (loading || !user) {

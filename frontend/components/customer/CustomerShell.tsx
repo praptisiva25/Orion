@@ -34,23 +34,30 @@ export default function CustomerShell({
   useEffect(() => {
     async function initialize() {
       if (!sessionStorage.getItem("token")) {
-        router.replace("/login");
+        router.replace("/login/customer");
         return;
       }
 
       try {
-        const [currentUser, unreadData] = await Promise.all([
-          bankingApi.getCurrentUser(),
-          bankingApi.getUnreadCount(),
-        ]);
+        const currentUser = await bankingApi.getCurrentUser();
+        const roles = currentUser.roles.map((role) => role.toLowerCase());
+
+        if (!roles.includes("customer")) {
+          router.replace(
+            roles.includes("admin") ? "/admin" :
+            roles.includes("officer") ? "/officer" : "/login"
+          );
+          return;
+        }
 
         setUser(currentUser);
+        const unreadData = await bankingApi.getUnreadCount();
         setUnread(unreadData.unreadCount);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           sessionStorage.removeItem("token");
           sessionStorage.removeItem("user");
-          router.replace("/login");
+          router.replace("/login/customer");
         }
       } finally {
         setLoading(false);
@@ -77,7 +84,7 @@ export default function CustomerShell({
   function logout() {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("user");
-    router.replace("/login");
+    router.replace("/login/customer");
   }
 
   if (loading || !user) {

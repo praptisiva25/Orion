@@ -39,7 +39,7 @@ export default function AdminShell({
 
     async function initialize() {
       if (!sessionStorage.getItem("token")) {
-        router.replace("/login");
+        router.replace("/login/admin");
         return;
       }
 
@@ -68,7 +68,7 @@ export default function AdminShell({
         if (error instanceof ApiError && error.status === 401) {
           sessionStorage.removeItem("token");
           sessionStorage.removeItem("user");
-          router.replace("/login");
+          router.replace("/login/admin");
         }
       } finally {
         if (active) {
@@ -87,7 +87,7 @@ export default function AdminShell({
   function logout() {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("user");
-    router.replace("/login");
+    router.replace("/login/admin");
   }
 
   return (

@@ -62,7 +62,7 @@ export default function RegisterPage() {
       setSuccess("Your account has been created successfully!");
 
       setTimeout(() => {
-        router.push("/login");
+        router.push("/login/customer");
       }, 1500);
     } catch (err) {
       setError(
@@ -248,7 +248,7 @@ export default function RegisterPage() {
 
           <p className="mt-7 text-center text-sm text-slate-500">
             Already have an account?{" "}
-            <Link href="/login" className="font-semibold text-[#66836E] hover:underline">
+            <Link href="/login/customer" className="font-semibold text-[#66836E] hover:underline">
               Sign in
             </Link>
           </p>
