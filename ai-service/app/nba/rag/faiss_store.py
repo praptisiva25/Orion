@@ -253,6 +253,18 @@ class FaissVectorStore:
         self._next_id += len(ids)
         return len(ids)
 
+    def document_chunk_counts(self) -> dict[tuple[str, str], int]:
+        """Return indexed chunk counts grouped by document ID and version."""
+        self._ensure_loaded()
+        
+        counts: dict[tuple[str, str], int] = {}
+        
+        for chunk in self._records.values():
+            key = (chunk.document_id, chunk.document_version)
+            counts[key] = counts.get(key, 0) + 1
+            
+        return counts
+
     def remove_document(
         self,
         document_id: str,
@@ -264,6 +276,7 @@ class FaissVectorStore:
 
         if not document_id or not document_id.strip():
             raise ValueError("Document ID must not be empty.")
+            
 
         ids_to_remove = [
             vector_id

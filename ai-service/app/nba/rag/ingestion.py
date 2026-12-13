@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -20,6 +21,8 @@ from app.nba.rag.extraction import extract_document
 from app.nba.rag.interfaces import EmbeddingProvider, VectorStore
 from app.nba.schemas.documents import KnowledgeChunk
 from app.nba.schemas.manifest import RegulatoryStatus, ReviewStatus, SourceManifest
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentIngestionError(ValueError):
@@ -131,6 +134,7 @@ class DocumentIngestionPipeline:
             if isinstance(exc, DocumentIngestionError):
                 raise
             # Extraction errors are content-free already; do not expose parser data.
+            logger.exception("Document preparation failed.")
             raise DocumentIngestionError("Document could not be prepared for indexing.") from None
         if not chunks:
             raise DocumentIngestionError("Document contains no extractable text.")

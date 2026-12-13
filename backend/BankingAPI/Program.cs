@@ -1,5 +1,6 @@
 
 using System.Text;
+using System.Diagnostics;
 using BankingAPI.Data;
 using BankingAPI.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -193,7 +194,7 @@ builder.Services.AddHttpClient<BankingAPI.Controllers.AdminKnowledgeBaseControll
 }).RedactLoggedHeaders(["Authorization"]);
 builder.Services.AddHostedService<TicketSentimentWorker>();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddControllersAsServices();
 
 var app = builder.Build();
 
@@ -254,9 +255,44 @@ using (var scope = app.Services.CreateScope())
         .GetRequiredService<ApplicationDbContext>();
         
 
-    await RoleSeeder.SeedAsync(roleManager, userManager);
-    await AdminSeeder.SeedAsync(userManager, app.Configuration);
-    await DbSeeder.SeedAsync(db);
+    await RunStartupSeederAsync(
+        app.Logger,
+        nameof(RoleSeeder),
+        () => RoleSeeder.SeedAsync(roleManager, userManager));
+    await RunStartupSeederAsync(
+        app.Logger,
+        nameof(AdminSeeder),
+        () => AdminSeeder.SeedAsync(userManager, app.Configuration));
+    await RunStartupSeederAsync(
+        app.Logger,
+        nameof(DbSeeder),
+        () => DbSeeder.SeedAsync(db));
 }
 
 app.Run();
+
+static async Task RunStartupSeederAsync(ILogger logger, string seederName, Func<Task> seedAsync)
+{
+    var stopwatch = Stopwatch.StartNew();
+    logger.LogInformation("Startup seeder {Seeder} started.", seederName);
+
+    try
+    {
+        await seedAsync();
+        stopwatch.Stop();
+        logger.LogInformation(
+            "Startup seeder {Seeder} completed in {ElapsedMilliseconds} ms.",
+            seederName,
+            stopwatch.ElapsedMilliseconds);
+    }
+    catch (Exception exception)
+    {
+        stopwatch.Stop();
+        logger.LogError(
+            exception,
+            "Startup seeder {Seeder} failed after {ElapsedMilliseconds} ms.",
+            seederName,
+            stopwatch.ElapsedMilliseconds);
+        throw;
+    }
+}

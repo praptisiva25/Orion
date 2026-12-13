@@ -46,6 +46,7 @@ async def lifespan(application: FastAPI):
 
     # Initialise shared RAG components
     rag_settings = NbaRagSettings.from_environment()
+    application.state.rag_settings = rag_settings
 
     application.state.embedding_provider = BgeSmallEmbeddingProvider(
         settings=rag_settings

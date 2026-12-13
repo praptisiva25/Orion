@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 import re
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 from xml.etree import ElementTree
 
 from app.nba.schemas.documents import ExtractedPassage
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentExtractionError(ValueError):
@@ -66,6 +69,7 @@ def extract_pdf(data: bytes, *, maximum_pages: int = 1000) -> list[ExtractedPass
     except DocumentExtractionError:
         raise
     except Exception:
+        logger.exception("PDF text extraction failed.")
         raise DocumentExtractionError("PDF text could not be extracted.") from None
 
 

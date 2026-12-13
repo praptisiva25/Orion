@@ -36,10 +36,12 @@ public sealed class TicketSentimentWorker(
             {
                 break;
             }
-            catch
+            catch (Exception exception)
             {
-                // Do not attach exception/request content; any upstream details may be sensitive.
-                logger.LogWarning("Ticket sentiment worker cycle failed.");
+                logger.LogWarning(
+                    exception,
+                    "Ticket sentiment worker cycle failed; failureCategory={FailureCategory}.",
+                    exception.GetType().Name);
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }
@@ -145,20 +147,33 @@ public sealed class TicketSentimentWorker(
         }
         catch (SentimentServiceException exception)
         {
+            logger.LogWarning(
+                exception,
+                "Ticket sentiment job {JobId} failed; failureCategory={FailureCategory}.",
+                jobId.Value,
+                exception.Kind);
             await RecordFailureAsync(jobId.Value, lease,
                 exception.Kind == SentimentFailureKind.Transient, exception.Kind.ToString(), cancellationToken);
         }
         catch (DbUpdateException exception)
         {
             var transient = PersistenceFailureClassifier.IsTransient(exception);
+            logger.LogWarning(
+                exception,
+                "Ticket sentiment result persistence failed; failureCategory={FailureCategory}; retryable={Retryable}.",
+                transient ? "TransientPersistenceFailure" : "PermanentPersistenceFailure",
+                transient);
             await RecordFailureAsync(jobId.Value, lease, transient,
                 transient ? "TransientPersistenceFailure" : "PermanentPersistenceFailure", cancellationToken);
-            logger.LogWarning("Ticket sentiment result persistence failed; retryable={Retryable}.", transient);
         }
-        catch
+        catch (Exception exception)
         {
+            logger.LogWarning(
+                exception,
+                "Ticket sentiment job {JobId} processing failed; failureCategory={FailureCategory}.",
+                jobId.Value,
+                "ProcessingFailure");
             await RecordFailureAsync(jobId.Value, lease, true, "ProcessingFailure", cancellationToken);
-            logger.LogWarning("Ticket sentiment job processing failed.");
         }
 
         return true;
