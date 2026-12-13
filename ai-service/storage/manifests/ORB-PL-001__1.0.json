@@ -1,0 +1,31 @@
+{
+  "document_id": "ORB-PL-001",
+  "title": "Flex Personal Loan Policy",
+  "issuing_organization": "Orion Bank",
+  "canonical_url": null,
+  "applicability": "Orion Flex Personal Loan",
+  "jurisdiction": "India",
+  "language": "en",
+  "source_type": "illustrative_internal",
+  "regulatory_status": "not_applicable",
+  "scenario_tags": [
+    "personal_loan",
+    "eligibility",
+    "underwriting",
+    "loan_application",
+    "documents",
+    "EMI",
+    "repayment",
+    "prepayment"
+  ],
+  "publication_date": null,
+  "updated_date": null,
+  "effective_date": "2026-12-01",
+  "expiry_date": null,
+  "version": "1.0",
+  "content_hash": "2e4f1b11518e29722e6901cb4b0f3eaa12dbbe23f65bdba74fd96bc4ec3879db",
+  "review_status": "approved",
+  "approval_scope": null,
+  "reviewer": "Admin 100",
+  "approval_date": "2026-12-13"
+}

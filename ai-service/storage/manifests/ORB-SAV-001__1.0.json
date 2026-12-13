@@ -1,0 +1,30 @@
+{
+  "document_id": "ORB-SAV-001",
+  "title": "Everyday Savings Account Policy",
+  "issuing_organization": "Orion Bank",
+  "canonical_url": null,
+  "applicability": "Orion Everyday Savings Account",
+  "jurisdiction": "India",
+  "language": "en",
+  "source_type": "illustrative_internal",
+  "regulatory_status": "not_applicable",
+  "scenario_tags": [
+    "savings_account",
+    "eligibility",
+    "account_opening",
+    "fees",
+    "interest",
+    "KYC",
+    "servicing"
+  ],
+  "publication_date": null,
+  "updated_date": null,
+  "effective_date": "2026-12-01",
+  "expiry_date": null,
+  "version": "1.0",
+  "content_hash": "b41a2924633efdb10c61d5b92c609367b41d5198332d15fe3ff034e78b406b67",
+  "review_status": "approved",
+  "approval_scope": null,
+  "reviewer": "Admin 100",
+  "approval_date": "2026-12-13"
+}

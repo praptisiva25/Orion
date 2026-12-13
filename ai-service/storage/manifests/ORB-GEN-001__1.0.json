@@ -1,0 +1,29 @@
+{
+  "document_id": "ORB-GEN-001",
+  "title": "Company Policy & Support Handbook",
+  "issuing_organization": "Orion Bank",
+  "canonical_url": null,
+  "applicability": "All products and support operations",
+  "jurisdiction": "India",
+  "language": "en",
+  "source_type": "illustrative_internal",
+  "regulatory_status": "not_applicable",
+  "scenario_tags": [
+    "customer_support",
+    "ticket_handling",
+    "privacy",
+    "escalation",
+    "RAG",
+    "automated_responses"
+  ],
+  "publication_date": null,
+  "updated_date": null,
+  "effective_date": "2026-12-01",
+  "expiry_date": null,
+  "version": "1.0",
+  "content_hash": "f0d76d62c0adb0b202acf5de3799150184cc870b66bcffffe0bc60d8426db39d",
+  "review_status": "approved",
+  "approval_scope": null,
+  "reviewer": "Admin 100",
+  "approval_date": "2026-12-13"
+}

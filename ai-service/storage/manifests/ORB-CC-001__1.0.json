@@ -3,20 +3,17 @@
   "title": "Orion Rewards Credit Card",
   "issuing_organization": "Orion Bank",
   "canonical_url": null,
-  "applicability": "Individual customers",
+  "applicability": "Orion Rewards Credit Card features, eligibility, fees, rewards, benefits, usage rules, and customer queries",
   "jurisdiction": "India",
   "language": "en",
   "source_type": "illustrative_internal",
-  "regulatory_status": "unknown",
+  "regulatory_status": "not_applicable",
   "scenario_tags": [
-    "credit-card",
+    "credit_card",
     "rewards",
-    "eligibility",
-    "billing",
-    "repayment",
     "fees",
-    "disputes",
-    "card-security"
+    "eligibility",
+    "benefits"
   ],
   "publication_date": null,
   "updated_date": null,
@@ -24,8 +21,8 @@
   "expiry_date": null,
   "version": "1.0",
   "content_hash": "20191921b5e4f45d633bba63718226a4f87453f43e6695015e94c64012a708fa",
-  "review_status": "draft",
+  "review_status": "approved",
   "approval_scope": null,
-  "reviewer": null,
-  "approval_date": null
+  "reviewer": "Admin 100",
+  "approval_date": "2026-12-13"
 }
