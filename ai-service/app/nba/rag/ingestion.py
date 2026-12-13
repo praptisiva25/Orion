@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import dataclass
 from datetime import date
@@ -266,6 +267,35 @@ class LocalDocumentRepository:
             directory.rmdir()
         except OSError:
             pass
+
+    def load_manifest(self, document_id: str, version: str) -> SourceManifest:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}", document_id) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", version):
+            raise DocumentIngestionError("Invalid document identifier or version.")
+        path = self._manifests_path / f"{document_id}__{version}.json"
+        try:
+            manifest = SourceManifest.model_validate_json(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise DocumentIngestionError("Document version was not found.") from None
+        except Exception:
+            raise DocumentIngestionError("Saved document metadata could not be read.") from None
+        if manifest.document_id != document_id or manifest.version != version:
+            raise DocumentIngestionError("Saved document metadata does not match the requested version.")
+        return manifest
+
+    def load_source(self, manifest: SourceManifest) -> bytes:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}", manifest.document_id) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", manifest.version):
+            raise DocumentIngestionError("Invalid document identifier or version.")
+        path = self._documents_path / manifest.document_id / f"{manifest.version}.pdf"
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError:
+            raise DocumentIngestionError("The source PDF for this version was not found.") from None
+        except OSError:
+            raise DocumentIngestionError("The source PDF could not be read.") from None
+        digest = hashlib.sha256(content).hexdigest()
+        if not manifest.content_hash or digest.lower() != manifest.content_hash.lower():
+            raise DocumentIngestionError("The saved PDF no longer matches its recorded content hash.")
+        return content
 
     def existing_content_hashes(self) -> set[str]:
         """Return content hashes from previously saved manifests."""

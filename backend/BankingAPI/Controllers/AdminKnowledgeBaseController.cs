@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -34,6 +36,19 @@ public sealed class AdminKnowledgeBaseController(HttpClient client, IOptions<Ser
     [HttpDelete("{documentId}")]
     public Task<IActionResult> Delete(string documentId, CancellationToken cancellationToken) => ForwardAsync(
         new HttpRequestMessage(HttpMethod.Delete, $"v1/knowledge-base/documents/{Uri.EscapeDataString(documentId)}"), cancellationToken);
+
+
+    [HttpPost("{documentId}/{version}/approve")]
+    public Task<IActionResult> Approve(string documentId, string version, [FromBody] KnowledgeBaseApprovalRequest request, CancellationToken cancellationToken)
+    {
+        var reviewer = User.FindFirstValue(ClaimTypes.Name);
+        if (string.IsNullOrWhiteSpace(reviewer))
+            return Task.FromResult<IActionResult>(Unauthorized(new { message = "Your account name could not be verified. Please sign in again." }));
+        if (string.IsNullOrWhiteSpace(request.ReviewedContentHash) || !System.Text.RegularExpressions.Regex.IsMatch(request.ReviewedContentHash, "^[a-fA-F0-9]{64}$"))
+            return Task.FromResult<IActionResult>(BadRequest(new { message = "The document content hash is invalid. Refresh the page and try again." }));
+        var body = JsonContent.Create(new { reviewer, reviewed_content_hash = request.ReviewedContentHash });
+        return ForwardAsync(new HttpRequestMessage(HttpMethod.Post, $"v1/knowledge-base/documents/{Uri.EscapeDataString(documentId)}/{Uri.EscapeDataString(version)}/approve") { Content = body }, cancellationToken);
+    }
 
     private async Task<IActionResult> ForwardAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -76,3 +91,5 @@ public sealed class AdminKnowledgeBaseController(HttpClient client, IOptions<Ser
         }
     }
 }
+
+public sealed record KnowledgeBaseApprovalRequest(string ReviewedContentHash);

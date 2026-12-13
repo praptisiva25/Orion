@@ -157,6 +157,11 @@ export const bankingApi = {
     return apiRequest<{ message: string; document_id: string; document_version: string; content_hash: string; chunk_count: number; indexed_count: number; review_status: string }>("/api/admin/knowledge-base/documents", { method: "POST", body: form });
   },
   deleteKnowledgeBaseDocument: (id: string) => apiRequest<{ message: string }>(`/api/admin/knowledge-base/documents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  approveKnowledgeBaseDocument: (id: string, version: string, contentHash: string) =>
+    apiRequest<{ message: string; reviewer: string; review_status: string; chunk_count: number; indexed_count: number }>(
+      `/api/admin/knowledge-base/documents/${encodeURIComponent(id)}/${encodeURIComponent(version)}/approve`,
+      { method: "POST", body: JSON.stringify({ reviewedContentHash: contentHash }) }
+    ),
   getCurrentUser: () => apiRequest<AuthUser>("/api/auth/me"),
 
   getAdminDashboard: () => apiRequest<AdminDashboard>("/api/admin/dashboard/summary"),
