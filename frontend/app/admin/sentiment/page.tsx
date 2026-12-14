@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAdminAuth } from "@/components/admin/AdminAuthContext";
 import { bankingApi } from "@/lib/api";
 import type {
+  AdminSupportTicket,
   AdminSentimentDistribution,
   AdminSentimentTrends,
   AdminTicketSentimentInsightsPage,
@@ -97,6 +98,7 @@ export default function AdminSentimentPage() {
   const [distribution, setDistribution] = useState<AdminSentimentDistribution | null>(null);
   const [trends, setTrends] = useState<AdminSentimentTrends | null>(null);
   const [insights, setInsights] = useState<AdminTicketSentimentInsightsPage | null>(null);
+  const [supportTickets, setSupportTickets] = useState<AdminSupportTicket[]>([]);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [label, setLabel] = useState("");
@@ -115,12 +117,14 @@ export default function AdminSentimentPage() {
       bankingApi.getAdminSentimentDistribution(),
       bankingApi.getAdminSentimentTrends(fromDate, toDate),
       bankingApi.getAdminTicketSentimentInsights({ label: label || undefined, page, pageSize: 10 }),
-    ]).then(([distributionData, trendData, insightData]) => {
+      bankingApi.getAdminSupportTickets(),
+    ]).then(([distributionData, trendData, insightData, ticketData]) => {
       if (!active) return;
       setError("");
       setDistribution(distributionData);
       setTrends(trendData);
       setInsights(insightData);
+      setSupportTickets(ticketData);
     }).catch((requestError: unknown) => {
       if (active) setError(requestError instanceof Error ? requestError.message : "Unable to load sentiment analytics.");
     }).finally(() => {
@@ -163,7 +167,7 @@ export default function AdminSentimentPage() {
 
       <section className="mt-5 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5"><div><h2 className="font-semibold text-[#172C46]">Latest ticket insights</h2><p className="mt-1 text-xs text-slate-500">One latest successful event per ticket.</p></div><label className="text-xs text-slate-500">Filter sentiment<select value={label} onChange={(event) => { setLabel(event.target.value); setPage(1); }} className="ml-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#172C46]"><option value="">All labels</option><option value="positive">Positive</option><option value="neutral">Neutral</option><option value="negative">Negative</option></select></label></div>
-        {loading && !insights ? <p className="p-8 text-sm text-slate-500">Loading ticket insights…</p> : !insights?.items.length ? <p className="p-8 text-center text-sm text-slate-500">No matching ticket sentiment records.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-[#F8F9F7] text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Ticket</th><th className="px-5 py-3">Status / priority</th><th className="px-5 py-3">Sentiment</th><th className="px-5 py-3">Confidence</th><th className="px-5 py-3">Analysed</th></tr></thead><tbody>{insights.items.map((item) => <tr key={item.ticketId} className="border-t border-slate-100"><td className="px-5 py-4"><Link className="font-medium text-[#456B58] hover:underline" href={`/admin/support?search=${item.ticketId}`}>Ticket #{item.ticketId}</Link></td><td className="px-5 py-4 text-slate-600">{item.status} · {item.priority}</td><td className="px-5 py-4"><span className="capitalize">{item.sentimentLabel}</span><span className="ml-2 text-xs text-slate-400">Event {item.eventSequence}</span></td><td className="px-5 py-4 text-slate-600">{formatPercent(item.confidence * 100)}</td><td className="px-5 py-4 text-slate-500">{new Date(item.analyzedAt).toLocaleString("en-IN")}</td></tr>)}</tbody></table><div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><span>{insights.totalCount} ticket records</span><div className="flex items-center gap-3"><button disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {page} of {maxPages}</span><button disabled={page >= maxPages} onClick={() => setPage((current) => Math.min(maxPages, current + 1))} className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40">Next</button></div></div></div>}
+        {loading && !insights ? <p className="p-8 text-sm text-slate-500">Loading ticket insights…</p> : !insights?.items.length ? <p className="p-8 text-center text-sm text-slate-500">No matching ticket sentiment records.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#F8F9F7] text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">Ticket / customer</th><th className="px-5 py-3">Status / priority</th><th className="px-5 py-3">Sentiment</th><th className="px-5 py-3">Confidence</th><th className="px-5 py-3">Analysed</th></tr></thead><tbody>{insights.items.map((item) => <tr key={item.ticketId} className="border-t border-slate-100"><td className="px-5 py-4"><p className="max-w-xs font-medium text-[#172C46]">{supportTickets.find((ticket) => ticket.id === item.ticketId)?.subject ?? `Ticket #${item.ticketId}`}</p><p className="mt-1 text-xs text-slate-500">{supportTickets.find((ticket) => ticket.id === item.ticketId)?.customerName ?? "Customer details unavailable"} · #{item.ticketId}</p><Link className="mt-1 inline-block text-xs font-medium text-[#456B58] hover:underline" href={`/admin/support?ticketId=${item.ticketId}`}>Open conversation →</Link></td><td className="px-5 py-4 text-slate-600">{item.status} · {item.priority}</td><td className="px-5 py-4"><span className="capitalize">{item.sentimentLabel}</span><span className="ml-2 text-xs text-slate-400">Event {item.eventSequence}</span></td><td className="px-5 py-4 text-slate-600">{formatPercent(item.confidence * 100)}</td><td className="px-5 py-4 text-slate-500">{new Date(item.analyzedAt).toLocaleString("en-IN")}</td></tr>)}</tbody></table><div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><span>{insights.totalCount} ticket records</span><div className="flex items-center gap-3"><button disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {page} of {maxPages}</span><button disabled={page >= maxPages} onClick={() => setPage((current) => Math.min(maxPages, current + 1))} className="rounded border border-slate-200 px-3 py-1.5 disabled:opacity-40">Next</button></div></div></div>}
       </section>
     </div>
   );

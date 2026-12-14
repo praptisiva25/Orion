@@ -11,6 +11,7 @@ export default function AdminApplicationsPage() {
 
   const [applications, setApplications] = useState<Application[]>([]);
   const [search, setSearch] = useState("");
+  const [reviewerSearch, setReviewerSearch] = useState("");
   const [filter, setFilter] = useState("All");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -62,11 +63,12 @@ export default function AdminApplicationsPage() {
         return (
           matchesStatus &&
           value.includes(search.toLowerCase()) &&
+          (application.reviewerName ?? "").toLowerCase().includes(reviewerSearch.trim().toLowerCase()) &&
           (!fromDate || day >= fromDate) &&
           (!toDate || day <= toDate)
         );
       }),
-    [applications, filter, search, fromDate, toDate]
+    [applications, filter, search, reviewerSearch, fromDate, toDate]
   );
 
   async function review(
@@ -129,18 +131,18 @@ export default function AdminApplicationsPage() {
       )}
 
       <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-        <div className="flex flex-wrap gap-3 border-b border-slate-100 p-5">
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-100 bg-[#FBFCFB] px-4 py-3">
           <input
             placeholder="Search customer or product"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-w-56 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="h-9 min-w-52 flex-1 rounded-lg border border-slate-200 px-3 text-xs"
           />
 
           <select
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="h-9 rounded-lg border border-slate-200 px-3 text-xs"
           >
             <option>All</option>
             <option>Pending</option>
@@ -153,7 +155,7 @@ export default function AdminApplicationsPage() {
             aria-label="Applied from"
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="h-9 rounded-lg border border-slate-200 px-3 text-xs"
           />
 
           <input
@@ -161,8 +163,9 @@ export default function AdminApplicationsPage() {
             aria-label="Applied to"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            className="h-9 rounded-lg border border-slate-200 px-3 text-xs"
           />
+          <input aria-label="Search reviewer name" placeholder="Reviewer name (e.g. Officer 200)" value={reviewerSearch} onChange={(e) => setReviewerSearch(e.target.value)} className="h-9 min-w-48 rounded-lg border border-slate-200 px-3 text-xs" />
         </div>
 
         {loading ? (
