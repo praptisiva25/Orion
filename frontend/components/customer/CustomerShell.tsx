@@ -97,15 +97,15 @@ export default function CustomerShell({
 
   return (
     <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
-      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-60">
-        <div className="border-b border-white/10 px-7 py-7">
-          <p className="text-lg font-semibold tracking-[0.16em]">ORION BANK</p>
-          <p className="mt-1 text-[10px] tracking-[0.22em] text-slate-300">
+      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-56">
+        <div className="border-b border-white/10 px-5 py-5">
+          <p className="text-[15px] font-semibold tracking-[0.15em]">ORION BANK</p>
+          <p className="mt-1 text-[9px] tracking-[0.2em] text-slate-300">
             BANKING, REIMAGINED.
           </p>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-3 py-4 md:flex-1 md:flex-col">
+        <nav className="flex gap-1 overflow-x-auto px-2.5 py-3 md:flex-1 md:flex-col">
           {navigation.map((item) => {
             const active =
               item.href === "/"
@@ -116,7 +116,7 @@ export default function CustomerShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex shrink-0 items-center gap-3 rounded-lg px-3.5 py-2.5 text-[13px] transition ${
+                className={`flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2 text-[12px] font-normal tracking-[0.005em] transition ${
                   active
                     ? "bg-white text-[#172C46] font-semibold"
                     : "text-slate-300 hover:bg-white/10 hover:text-white"
@@ -134,19 +134,19 @@ export default function CustomerShell({
           })}
         </nav>
 
-        <div className="hidden border-t border-white/10 p-5 md:block">
-          <p className="truncate text-sm font-medium">{user.fullName}</p>
-          <p className="mt-1 truncate text-xs text-slate-400">{user.email}</p>
+        <div className="hidden border-t border-white/10 p-4 md:block">
+          <p className="truncate text-[13px] font-medium">{user.fullName}</p>
+          <p className="mt-1 truncate text-[11px] text-slate-400">{user.email}</p>
           <button
             onClick={logout}
-            className="mt-5 text-sm text-slate-300 hover:text-white"
+            className="mt-4 text-xs text-slate-300 hover:text-white"
           >
             Sign out →
           </button>
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 md:ml-60">
+      <main className="min-w-0 flex-1 md:ml-56">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-5 md:px-9">
           <div>
             <h1 className="text-[23px] font-medium tracking-tight text-[#172C46]">
