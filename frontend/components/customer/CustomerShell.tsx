@@ -12,8 +12,8 @@ const navigation = [
   { label: "Banking Products", href: "/products", icon: "▤" },
   { label: "Applications", href: "/applications", icon: "▣" },
   { label: "KYC Documents", href: "/kyc", icon: "◇" },
-  { label: "Notifications", href: "/notifications", icon: "♧" },
   { label: "Support", href: "/support", icon: "?" },
+  { label: "Notifications", href: "/notifications", icon: "♧" },
 ];
 
 export default function CustomerShell({
@@ -96,8 +96,8 @@ export default function CustomerShell({
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F7F5] md:flex">
-      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-64">
+    <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
+      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-60">
         <div className="border-b border-white/10 px-7 py-7">
           <p className="text-xl font-bold tracking-[0.16em]">ORION BANK</p>
           <p className="mt-1 text-[10px] tracking-[0.22em] text-slate-300">
@@ -116,7 +116,7 @@ export default function CustomerShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex shrink-0 items-center gap-3 rounded-lg px-4 py-3 text-sm transition ${
+                className={`flex shrink-0 items-center gap-3 rounded-lg px-3.5 py-2.5 text-[13px] transition ${
                   active
                     ? "bg-white text-[#172C46] font-semibold"
                     : "text-slate-300 hover:bg-white/10 hover:text-white"
@@ -125,7 +125,7 @@ export default function CustomerShell({
                 <span>{item.icon}</span>
                 <span>{item.label}</span>
                 {item.href === "/notifications" && unread > 0 && (
-                  <span className="ml-auto rounded-full bg-[#A8C5B5] px-2 py-0.5 text-xs text-[#172C46]">
+                  <span className="ml-auto rounded-full bg-[#DCE7F4] px-2 py-0.5 text-xs text-[#172C46]">
                     {unread}
                   </span>
                 )}
@@ -146,7 +146,7 @@ export default function CustomerShell({
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 md:ml-64">
+      <main className="min-w-0 flex-1 md:ml-60">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-6 md:px-10">
           <div>
             <h1 className="text-2xl font-semibold text-[#172C46]">
@@ -155,7 +155,7 @@ export default function CustomerShell({
             <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E5ECE8] font-semibold text-[#345B4A]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF1F8] font-semibold text-[#294C73]">
               {user.fullName.charAt(0).toUpperCase()}
             </div>
             <div className="hidden sm:block">
@@ -173,7 +173,7 @@ export default function CustomerShell({
           </div>
         </header>
 
-        <div className="mx-auto max-w-7xl p-6 md:p-10">{children}</div>
+        <div className="mx-auto max-w-[1440px] p-5 md:p-8">{children}</div>
       </main>
     </div>
   );

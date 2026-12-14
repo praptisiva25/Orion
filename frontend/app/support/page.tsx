@@ -1,77 +1,90 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import CustomerShell from "@/components/customer/CustomerShell";
 import { bankingApi } from "@/lib/api";
 import type { SupportTicket, TicketMessage } from "@/types/banking";
+
+type ConversationState = "all" | "none" | "waiting" | "replied";
+type TicketMeta = { messages: TicketMessage[]; loading: boolean; error?: string };
+
+const departments = ["Cards & Payments", "Accounts & Transfers", "Loans & Credit", "Digital Banking", "KYC & Profile", "General Support"];
+const fieldClass = "mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#26384e] outline-none transition focus:border-[#5B83B5] focus:ring-2 focus:ring-blue-100";
+const labelClass = "block text-xs font-semibold text-slate-600";
+
+function statusStyle(status: string) {
+  switch (status.toLowerCase()) {
+    case "resolved":
+    case "closed": return "bg-emerald-50 text-emerald-700";
+    case "inprogress":
+    case "in progress": return "bg-blue-50 text-blue-700";
+    default: return "bg-amber-50 text-amber-700";
+  }
+}
+
+function dateValue(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
 
 export default function SupportPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [ticketMeta, setTicketMeta] = useState<Record<number, TicketMeta>>({});
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("Normal");
   const [department, setDepartment] = useState("General Support");
   const [draft, setDraft] = useState("");
+  const [view, setView] = useState<"create" | "list">("create");
+  const [search, setSearch] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [conversationFilter, setConversationFilter] = useState<ConversationState>("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [sending, setSending] = useState(false);
-  const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-
-  const descriptionWordCount = description.trim()
-    ? description.trim().split(/\s+/).filter(Boolean).length
-    : 0;
-  const descriptionMeetsMinimum = descriptionWordCount >= 25;
 
   async function loadTickets() {
     const data = await bankingApi.getMyTickets();
     setTickets(data);
+    return data;
   }
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      try {
-        const data = await bankingApi.getMyTickets();
-        if (active) setTickets(data);
-      } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load tickets.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
+    bankingApi.getMyTickets()
+      .then((data) => { if (active) setTickets(data); })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Unable to load tickets."); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
 
-  async function createTicket(e: React.FormEvent) {
-    e.preventDefault();
-    if (!descriptionMeetsMinimum) {
-      return;
-    }
-    setSubmitting(true);
-    setMessage("");
-    setError("");
-
-    try {
-      await bankingApi.createTicket({ subject, description, priority, department });
-
-      setSubject("");
-      setDescription("");
-      setPriority("Normal");
-      setDepartment("General Support");
-      setMessage("Your support ticket has been created.");
-      await loadTickets();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to create ticket.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  // Conversation status is derived from actual message history, not the ticket's updatedAt timestamp.
+  useEffect(() => {
+    let active = true;
+    const missing = tickets.filter((ticket) => !ticketMeta[ticket.id]);
+    if (!missing.length) return;
+    missing.forEach((ticket) => {
+      setTicketMeta((previous) => ({ ...previous, [ticket.id]: { messages: [], loading: true } }));
+      bankingApi.getCustomerTicketMessages(ticket.id)
+        .then((data) => {
+          if (active) setTicketMeta((previous) => ({ ...previous, [ticket.id]: { messages: data, loading: false } }));
+        })
+        .catch((err) => {
+          if (active) setTicketMeta((previous) => ({ ...previous, [ticket.id]: { messages: [], loading: false, error: err instanceof Error ? err.message : "Unable to inspect conversation" } }));
+        });
+    });
+    return () => { active = false; };
+  }, [tickets, ticketMeta]);
 
   async function openConversation(ticket: SupportTicket) {
     setSelected(ticket);
@@ -79,10 +92,11 @@ export default function SupportPage() {
     setDraft("");
     setError("");
     setConversationLoading(true);
-
+    setView("list");
     try {
       const data = await bankingApi.getCustomerTicketMessages(ticket.id);
       setMessages(data);
+      setTicketMeta((previous) => ({ ...previous, [ticket.id]: { messages: data, loading: false } }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load messages.");
     } finally {
@@ -92,11 +106,11 @@ export default function SupportPage() {
 
   async function refreshConversation() {
     if (!selected) return;
-
     setConversationLoading(true);
     try {
       const data = await bankingApi.getCustomerTicketMessages(selected.id);
       setMessages(data);
+      setTicketMeta((previous) => ({ ...previous, [selected.id]: { messages: data, loading: false } }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to refresh messages.");
     } finally {
@@ -104,13 +118,32 @@ export default function SupportPage() {
     }
   }
 
-  async function sendMessage(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selected || !draft.trim()) return;
+  async function createTicket(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitting(true);
+    setNotice("");
+    setError("");
+    try {
+      await bankingApi.createTicket({ subject: subject.trim(), description: description.trim(), priority, department });
+      setSubject("");
+      setDescription("");
+      setPriority("Normal");
+      setDepartment("General Support");
+      setNotice("Your support ticket has been submitted successfully.");
+      await loadTickets();
+      setView("list");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create ticket.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
+  async function sendMessage(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selected || !draft.trim()) return;
     setSending(true);
     setError("");
-
     try {
       await bankingApi.sendCustomerTicketMessage(selected.id, draft.trim());
       setDraft("");
@@ -123,267 +156,151 @@ export default function SupportPage() {
     }
   }
 
-  function statusStyle(status: string) {
-    switch (status.toLowerCase()) {
-      case "resolved":
-      case "closed":
-        return "bg-green-50 text-green-700";
-      case "inprogress":
-      case "in progress":
-        return "bg-blue-50 text-blue-700";
-      default:
-        return "bg-amber-50 text-amber-700";
-    }
-  }
+  const filteredTickets = useMemo(() => tickets.filter((ticket) => {
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || [ticket.subject, ticket.description, String(ticket.id), ticket.department, ticket.priority, ticket.status].some((value) => value.toLowerCase().includes(query));
+    const created = dateValue(ticket.createdAt);
+    const matchesDates = (!fromDate || created >= fromDate) && (!toDate || created <= toDate);
+    const messagesForTicket = ticketMeta[ticket.id];
+    const hasMessages = (messagesForTicket?.messages.length ?? 0) > 0;
+    const hasOfficerReply = messagesForTicket?.messages.some((item) => item.senderRole.toLowerCase() !== "customer") ?? false;
+    const matchesConversation =
+      conversationFilter === "all" ||
+      (conversationFilter === "none" && !messagesForTicket?.loading && !messagesForTicket?.error && !hasMessages) ||
+      (conversationFilter === "waiting" && !messagesForTicket?.loading && !messagesForTicket?.error && hasMessages && !hasOfficerReply) ||
+      (conversationFilter === "replied" && hasOfficerReply);
+    return matchesSearch &&
+      (departmentFilter === "all" || ticket.department === departmentFilter) &&
+      (statusFilter === "all" || ticket.status.toLowerCase() === statusFilter) &&
+      (priorityFilter === "all" || ticket.priority.toLowerCase() === priorityFilter) &&
+      matchesDates && matchesConversation;
+  }), [tickets, search, departmentFilter, statusFilter, priorityFilter, conversationFilter, fromDate, toDate, ticketMeta]);
 
-  const fieldClass =
-    "mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#6B8E80]";
+  const unreadConversationData = Object.values(ticketMeta).filter((meta) => meta.error).length;
+  const conversationLabel = (ticket: SupportTicket) => {
+    const meta = ticketMeta[ticket.id];
+    if (meta?.loading || !meta) return "Checking conversation…";
+    if (meta.error) return "Conversation status unavailable";
+    if (!meta.messages.length) return "No conversation started";
+    return meta.messages.some((item) => item.senderRole.toLowerCase() !== "customer") ? "Officer replied" : "Awaiting officer reply";
+  };
 
   return (
-    <CustomerShell
-      title="Customer Support"
-      subtitle="Raise a query and communicate with our support team."
-    >
-      {error && (
-        <p className="mb-5 rounded-lg bg-red-50 p-4 text-sm text-red-600">
-          {error}
-        </p>
-      )}
+    <CustomerShell title="Customer Support" subtitle="Create a request or follow up on an existing conversation.">
+      {error && <div role="alert" className="mb-4 rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {notice && <div role="status" className="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">{notice}</div>}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <form
-          onSubmit={createTicket}
-          className="rounded-2xl border border-slate-100 bg-white p-7 shadow-sm"
-        >
-          <h2 className="font-semibold text-[#172C46]">
-            Create a support ticket
-          </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Describe your issue and our support team will assist you.
-          </p>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-[#172C46]">{view === "create" ? "Create a support ticket" : "Your support tickets"}</h2>
+          <p className="mt-1 text-sm text-slate-500">{view === "create" ? "Tell us what happened. Our team will get back to you." : `${filteredTickets.length} of ${tickets.length} requests`}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => { setView("create"); setSelected(null); }} className={`rounded-lg border px-3.5 py-2 text-sm font-medium ${view === "create" ? "border-[#172C46] bg-[#172C46] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>Create ticket</button>
+          <button type="button" onClick={() => { setView("list"); setSelected(null); }} className={`rounded-lg border px-3.5 py-2 text-sm font-medium ${view === "list" ? "border-[#172C46] bg-[#172C46] text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>View all support tickets <span className="ml-1 rounded-full bg-white/15 px-1.5 py-0.5 text-xs">{tickets.length}</span></button>
+        </div>
+      </div>
 
-          <label className="mt-6 block text-sm text-slate-600">Subject</label>
-          <input
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            maxLength={150}
-            required
-            className={fieldClass}
-            placeholder="Briefly describe your issue"
-          />
-
-          <label className="mt-5 block text-sm text-slate-600">
-            Description
-          </label>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            maxLength={3000}
-            rows={5}
-            required
-            className={fieldClass}
-            placeholder="Provide details about your query..."
-          />
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <p className={descriptionMeetsMinimum ? "text-[#456B58]" : "text-amber-700"} aria-live="polite">
-              {descriptionWordCount}/25 words
-            </p>
-            <p className="text-slate-400">{description.length}/3000 characters</p>
+      {view === "create" ? (
+        <form onSubmit={createTicket} className="mx-auto max-w-3xl rounded-xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
+          <div className="grid gap-5 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label className={labelClass}>Subject</label>
+              <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={150} required className={fieldClass} placeholder="e.g. Debit card payment not reflected" />
+            </div>
+            <div className="md:col-span-2">
+              <label className={labelClass}>Describe your issue</label>
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={3000} rows={6} required className={fieldClass} placeholder="Include relevant dates, amounts or reference numbers. Please do not share your full card number, PIN or password." />
+              <p className="mt-1.5 text-right text-xs text-slate-400">{description.length}/3000 characters</p>
+            </div>
+            <div>
+              <label className={labelClass}>Department</label>
+              <select value={department} onChange={(e) => setDepartment(e.target.value)} className={fieldClass}>
+                {departments.map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Priority</label>
+              <select value={priority} onChange={(e) => setPriority(e.target.value)} className={fieldClass}>
+                {["Low", "Normal", "High", "Urgent"].map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </div>
           </div>
-          {!descriptionMeetsMinimum && (
-            <p className="mt-2 text-sm text-amber-700" role="status">
-              Please add at least {25 - descriptionWordCount} more {25 - descriptionWordCount === 1 ? "word" : "words"} to describe your issue.
-            </p>
-          )}
-
-          <label className="mt-5 block text-sm text-slate-600">Department</label>
-          <select value={department} onChange={(e) => setDepartment(e.target.value)} className={fieldClass}><option>Cards &amp; Payments</option><option>Accounts &amp; Transfers</option><option>Loans &amp; Credit</option><option>Digital Banking</option><option>KYC &amp; Profile</option><option>General Support</option></select>
-
-          <label className="mt-5 block text-sm text-slate-600">Priority</label>
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-            className={fieldClass}
-          >
-            <option value="Low">Low</option>
-            <option value="Normal">Normal</option>
-            <option value="High">High</option>
-            <option value="Urgent">Urgent</option>
-          </select>
-
-          {message && (
-            <p className="mt-4 text-sm text-green-700">{message}</p>
-          )}
-
-          <button
-            disabled={submitting || !descriptionMeetsMinimum}
-            className="mt-6 w-full rounded-lg bg-[#172C46] px-5 py-3 text-sm font-medium text-white disabled:opacity-50"
-          >
-            {submitting ? "Creating ticket..." : "Submit ticket"}
-          </button>
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <p className="text-xs text-slate-500">Please avoid sharing passwords, PINs or complete card details.</p>
+            <button disabled={submitting || !subject.trim() || !description.trim()} className="rounded-lg bg-[#172C46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#243F60] disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "Submitting…" : "Submit ticket"}</button>
+          </div>
         </form>
-
-        <section className="rounded-2xl border border-slate-100 bg-white p-7 shadow-sm">
-          <h2 className="font-semibold text-[#172C46]">
-            Your support requests
-          </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Select a ticket to view its conversation.
-          </p>
-
-          {loading ? (
-            <p className="mt-6 text-sm text-slate-500">Loading tickets...</p>
-          ) : tickets.length === 0 ? (
-            <p className="mt-8 text-center text-sm text-slate-500">
-              You haven&apos;t raised any support tickets.
-            </p>
-          ) : (
-            <div className="mt-6 space-y-4">
-              {tickets.map((ticket) => (
-                <article
-                  key={ticket.id}
-                  className={`rounded-xl border p-5 ${
-                    selected?.id === ticket.id
-                      ? "border-[#6B8E80] bg-[#F8FAF8]"
-                      : "border-slate-100"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs text-slate-400">
-                        Ticket #{ticket.id}
-                      </p>
-                      <h3 className="mt-1 font-semibold text-[#172C46]">
-                        {ticket.subject}
-                      </h3>
-                    </div>
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${statusStyle(
-                        ticket.status
-                      )}`}
-                    >
-                      {ticket.status}
-                    </span>
+      ) : (
+        <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.9fr)]" : "grid-cols-1"}`}>
+          <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h3 className="font-semibold text-[#172C46]">Support request history</h3><p className="mt-1 text-xs text-slate-500">Search, filter and open a request to see its conversation.</p></div>
+                <button type="button" onClick={() => void loadTickets()} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Refresh list</button>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                <label className={labelClass}>Search requests
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} className={fieldClass} placeholder="Subject, details or ticket #" />
+                </label>
+                <label className={labelClass}>Department
+                  <select value={departmentFilter} onChange={(e) => setDepartmentFilter(e.target.value)} className={fieldClass}><option value="all">All departments</option>{departments.map((item) => <option key={item}>{item}</option>)}</select>
+                </label>
+                <label className={labelClass}>Ticket status
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={fieldClass}><option value="all">All statuses</option>{["open", "inprogress", "resolved", "closed"].map((item) => <option key={item} value={item}>{item === "inprogress" ? "In progress" : item[0].toUpperCase() + item.slice(1)}</option>)}</select>
+                </label>
+                <label className={labelClass}>Priority
+                  <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} className={fieldClass}><option value="all">All priorities</option>{["urgent", "high", "normal", "low"].map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select>
+                </label>
+                <label className={labelClass}>Conversation
+                  <select value={conversationFilter} onChange={(e) => setConversationFilter(e.target.value)} className={fieldClass}>
+                    <option value="all">All conversations</option><option value="none">No conversation started</option><option value="waiting">Waiting for officer reply</option><option value="replied">Officer has replied</option>
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className={labelClass}>From date<input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={fieldClass} /></label>
+                  <label className={labelClass}>To date<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={fieldClass} /></label>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500">{filteredTickets.length} matching tickets{unreadConversationData ? " · Some conversation states could not be checked" : ""}</p>
+                <button type="button" onClick={() => { setSearch(""); setDepartmentFilter("all"); setStatusFilter("all"); setPriorityFilter("all"); setConversationFilter("all"); setFromDate(""); setToDate(""); }} className="text-xs font-semibold text-[#315F91] hover:underline">Clear filters</button>
+              </div>
+            </div>
+            <div className="max-h-[760px] overflow-y-auto divide-y divide-slate-100">
+              {loading ? <p className="p-8 text-sm text-slate-500">Loading support requests…</p> : filteredTickets.length === 0 ? <div className="p-10 text-center"><p className="text-sm font-semibold text-[#172C46]">No matching requests</p><p className="mt-1 text-xs text-slate-500">Try changing or clearing your filters.</p></div> : filteredTickets.map((ticket) => (
+                <article key={ticket.id} className={`px-5 py-4 transition ${selected?.id === ticket.id ? "bg-[#F4F8FD]" : "hover:bg-slate-50/70"}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0"><p className="text-[11px] text-slate-400">Ticket #{ticket.id} · {ticket.department}</p><h4 className="mt-1 font-semibold text-[#172C46]">{ticket.subject}</h4></div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyle(ticket.status)}`}>{ticket.status}</span>
                   </div>
-
-                  <p className="mt-3 text-sm leading-6 text-slate-500">
-                    {ticket.description}
-                  </p>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs text-slate-400">
-                    <span>{ticket.department} · Priority: {ticket.priority}</span>
-                    <span>
-                      {new Date(ticket.createdAt).toLocaleDateString("en-IN")}
-                    </span>
+                  <p className="mt-2 line-clamp-2 text-sm leading-5 text-slate-600">{ticket.description}</p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>Priority: {ticket.priority} · Created {new Date(ticket.createdAt).toLocaleDateString("en-IN")}</span>
+                    <span className="font-medium text-slate-500">{conversationLabel(ticket)}</span>
                   </div>
-
-                  <button
-                    onClick={() => openConversation(ticket)}
-                    className="mt-4 text-sm font-semibold text-[#456B58] hover:underline"
-                  >
-                    {selected?.id === ticket.id
-                      ? "Reload conversation"
-                      : "View conversation"}
-                  </button>
+                  <button type="button" onClick={() => void openConversation(ticket)} className="mt-3 rounded-md border border-[#D7E2EF] bg-white px-3 py-1.5 text-xs font-semibold text-[#315F91] hover:bg-[#EFF5FB]">{selected?.id === ticket.id ? "Refresh conversation" : "Show conversation"} <span aria-hidden="true">→</span></button>
                 </article>
               ))}
             </div>
+          </section>
+
+          {selected && (
+            <aside className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:sticky xl:top-5">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div className="min-w-0"><p className="text-[11px] text-slate-400">Ticket #{selected.id} · {selected.department}</p><h3 className="mt-1 font-semibold text-[#172C46]">{selected.subject}</h3><p className="mt-1 text-xs text-slate-500">Created {new Date(selected.createdAt).toLocaleString("en-IN")}</p></div>
+                <button type="button" onClick={() => setSelected(null)} aria-label="Close conversation" className="rounded-md border border-slate-200 px-2 py-1 text-sm text-slate-500 hover:bg-slate-50">×</button>
+              </div>
+              <div className="max-h-[560px] min-h-[300px] space-y-3 overflow-y-auto bg-[#F7F9FC] p-4">
+                {conversationLoading ? <p className="py-12 text-center text-sm text-slate-500">Loading conversation…</p> : messages.length === 0 ? <div className="px-3 py-12 text-center"><p className="text-sm font-semibold text-[#172C46]">No conversation yet</p><p className="mt-1 text-xs text-slate-500">Send a message to start the conversation with our support team.</p></div> : messages.map((item) => {
+                  const fromCustomer = item.senderRole.toLowerCase() === "customer";
+                  return <div key={item.id} className={`flex ${fromCustomer ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] rounded-xl px-3.5 py-3 ${fromCustomer ? "bg-[#172C46] text-white" : "border border-slate-200 bg-white text-[#26384e]"}`}><p className="mb-1 text-[11px] font-semibold opacity-70">{fromCustomer ? "You" : "Support officer"}</p><p className="whitespace-pre-wrap break-words text-sm leading-5">{item.message}</p><p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
+                })}
+              </div>
+              {selected.status.toLowerCase() === "closed" ? <p className="border-t border-slate-100 px-5 py-4 text-xs text-slate-500">This ticket is closed. You cannot send further messages.</p> : <form onSubmit={sendMessage} className="border-t border-slate-100 p-4"><label className={labelClass}>Reply to support</label><textarea value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={3000} rows={3} required placeholder="Write your message…" className={fieldClass} /><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-[#172C46] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243F60] disabled:opacity-50">{sending ? "Sending…" : "Send message"}</button></div></form>}
+            </aside>
           )}
-        </section>
-      </div>
-
-      {selected && (
-        <section className="mt-6 overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-5">
-            <div>
-              <p className="text-xs text-slate-400">
-                Ticket #{selected.id}
-              </p>
-              <h2 className="mt-1 font-semibold text-[#172C46]">
-                {selected.subject}
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Status: {selected.status}
-              </p>
-            </div>
-            <button
-              onClick={refreshConversation}
-              disabled={conversationLoading}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-            >
-              Refresh messages
-            </button>
-          </div>
-
-          <div className="max-h-[420px] min-h-[220px] space-y-4 overflow-y-auto bg-[#F8F9F7] p-6">
-            {conversationLoading ? (
-              <p className="text-center text-sm text-slate-500">
-                Loading conversation...
-              </p>
-            ) : messages.length === 0 ? (
-              <p className="pt-16 text-center text-sm text-slate-500">
-                No messages yet. Send a message to start the conversation.
-              </p>
-            ) : (
-              messages.map((item) => {
-                const isCustomer = item.senderRole.toLowerCase() === "customer";
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex ${isCustomer ? "justify-end" : "justify-start"}`}
-                  >
-                    <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 shadow-sm sm:max-w-[70%] ${
-                        isCustomer
-                          ? "rounded-br-sm bg-[#172C46] text-white"
-                          : "rounded-bl-sm border border-slate-100 bg-white text-[#25354A]"
-                      }`}
-                    >
-                      <p className="mb-1 text-xs font-semibold opacity-70">
-                        {isCustomer ? "You" : "Support officer"}
-                      </p>
-                      <p className="whitespace-pre-wrap break-words text-sm leading-6">
-                        {item.message}
-                      </p>
-                      <p className="mt-2 text-right text-[10px] opacity-60">
-                        {new Date(item.sentAt).toLocaleString("en-IN")}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {selected.status.toLowerCase() === "closed" ? (
-            <p className="border-t border-slate-100 p-5 text-center text-sm text-slate-500">
-              This ticket is closed. You cannot send further messages.
-            </p>
-          ) : (
-            <form
-              onSubmit={sendMessage}
-              className="flex flex-col gap-3 border-t border-slate-100 p-5 sm:flex-row"
-            >
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                maxLength={3000}
-                rows={2}
-                required
-                placeholder="Write a message to your support officer..."
-                className="min-w-0 flex-1 resize-y rounded-lg border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#6B8E80]"
-              />
-              <button
-                type="submit"
-                disabled={sending || !draft.trim()}
-                className="rounded-lg bg-[#172C46] px-6 py-3 text-sm font-medium text-white disabled:opacity-50"
-              >
-                {sending ? "Sending..." : "Send message"}
-              </button>
-            </form>
-          )}
-        </section>
+        </div>
       )}
     </CustomerShell>
   );
