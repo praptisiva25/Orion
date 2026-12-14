@@ -82,7 +82,7 @@ export default function NextBestActionPanel({
           <div className="space-y-4">
             {result.recommendation_mode === "general_guidance" ? (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-950" role="note">
-                {result.disclaimer}
+                {"General AI guidance"}
               </p>
             ) : hasIllustrativeEvidence ? (
               <p className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5 text-slate-600" role="note">

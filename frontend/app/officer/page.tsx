@@ -114,36 +114,36 @@ export default function OfficerDashboard() {
         </p>
       )}
 
-      <section className="mb-8 rounded-2xl bg-[#172C46] p-7 text-white md:p-9">
+      <section className="mb-6 rounded-2xl bg-[#172C46] p-5 text-white md:p-6">
         <p className="text-xs tracking-[0.2em] text-slate-300">
           ORION BANK · OPERATIONS
         </p>
-        <h2 className="mt-4 text-2xl font-semibold md:text-3xl">
+        <h2 className="mt-2 text-xl font-semibold md:text-2xl">
           Welcome to your workspace.
         </h2>
-        <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">
+        <p className="mt-2 max-w-xl text-sm leading-5 text-slate-300">
           Manage customer support requests, review submitted KYC documents,
           and keep customer operations moving.
         </p>
       </section>
 
       <section>
-        <h2 className="mb-5 text-lg font-semibold text-[#172C46]">
+        <h2 className="mb-3 text-base font-semibold text-[#172C46]">
           Work overview
         </h2>
 
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {cards.map((card) => (
             <Link
               key={card.label}
               href={card.href}
-              className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+              className="rounded-xl border border-slate-100 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
             >
               <p className="text-sm text-slate-500">{card.label}</p>
-              <p className="mt-3 text-3xl font-semibold text-[#172C46]">
+              <p className="mt-2 text-2xl font-semibold text-[#172C46]">
                 {loading ? "—" : card.value}
               </p>
-              <p className="mt-2 text-xs text-slate-400">{card.detail}</p>
+              <p className="mt-1 text-[11px] text-slate-400">{card.detail}</p>
             </Link>
           ))}
         </div>

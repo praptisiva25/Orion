@@ -28,6 +28,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
   const [view, setView] = useState<"active" | "history">("active");
   const [priority, setPriority] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -37,9 +38,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
   const [summaryError, setSummaryError] = useState("");
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
-  const [persistedSuggestedResponse, setPersistedSuggestedResponse] = useState("");
   const [hasSuggestedResponse, setHasSuggestedResponse] = useState(false);
-  const [suggestionApplied, setSuggestionApplied] = useState(false);
   const [nextBestAction, setNextBestAction] = useState<NextBestActionResponse | null>(null);
   const [nextBestActionLoading, setNextBestActionLoading] = useState(false);
   const [nextBestActionError, setNextBestActionError] = useState("");
@@ -81,8 +80,11 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
       if (signal.aborted || selectedTicketIdRef.current !== ticketId) return;
       const persisted = mapPersistedAiResults(result);
       setAiSummary(persisted.summary);
-      setPersistedSuggestedResponse(persisted.suggestedResponse);
       setHasSuggestedResponse(Boolean(persisted.suggestedResponse));
+      if (persisted.suggestedResponse && !latestDraftRef.current.trim()) {
+        setDraft(persisted.suggestedResponse);
+        latestDraftRef.current = persisted.suggestedResponse;
+      }
       if (persisted.nextBestAction) {
         setNextBestActionError("");
         setNextBestAction(persisted.nextBestAction);
@@ -253,12 +255,10 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
     try {
       const response = await bankingApi.generateOfficerSuggestedResponse(ticketId, controller.signal);
       if (selectedTicketIdRef.current === ticketId && !controller.signal.aborted) {
-        setPersistedSuggestedResponse(response.result);
         setHasSuggestedResponse(true);
         if (latestDraftRef.current === draftAtRequest) {
           setDraft(response.result);
           latestDraftRef.current = response.result;
-          setSuggestionApplied(true);
         } else {
           setSuggestionError("Your draft changed while the suggestion was generating. Click Suggest Response again if you want to replace it.");
         }
@@ -307,7 +307,6 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
       await bankingApi.sendOfficerTicketMessage(selected.id, draft.trim());
       setDraft("");
       latestDraftRef.current = "";
-      setSuggestionApplied(false);
       await loadConversation(selected.id);
       if (!isDetailPage) await loadTickets();
       setMessage("Your reply has been sent.");
@@ -318,12 +317,12 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
     }
   }
 
-  const filteredTickets =
-    view === "history" || filter === "All"
-      ? tickets
-      : tickets.filter(
-          (ticket) => ticket.status.toLowerCase() === filter.toLowerCase()
-        );
+  const filteredTickets = tickets.filter((ticket) => {
+    const matchesStatus = view === "history" || filter === "All" || ticket.status.toLowerCase() === filter.toLowerCase();
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || [ticket.subject, String(ticket.id), String(ticket.userId), ticket.priority, ticket.status].some((value) => value.toLowerCase().includes(query));
+    return matchesStatus && matchesSearch;
+  });
 
   const fieldClass = "mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#6B8E80]";
   const selectedTicketIsClosed = selected?.status.toLowerCase() === "closed";
@@ -339,12 +338,13 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
 
       {!isDetailPage && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
             <div>
               <h2 className="font-semibold text-[#172C46]">{view === "active" ? "Active ticket queue" : "Resolved and closed tickets"}</h2>
               <p className="mt-1 text-sm text-slate-500">{tickets.length} assigned ticket(s)</p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input aria-label="Search tickets" placeholder="Search tickets" value={search} onChange={(event) => setSearch(event.target.value)} className="h-10 w-52 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#6B8E80]" />
               <button onClick={() => { setView("active"); setFilter("All"); setLoading(true); }} className={"rounded-lg px-4 py-2 text-sm " + (view === "active" ? "bg-[#172C46] text-white" : "border border-slate-200")}>Active</button>
               <button onClick={() => { setView("history"); setFilter("All"); setLoading(true); }} className={"rounded-lg px-4 py-2 text-sm " + (view === "history" ? "bg-[#172C46] text-white" : "border border-slate-200")}>History</button>
               {view === "history" && <>
@@ -384,19 +384,19 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
 
       {isDetailPage && selected && (
         <div className="mx-auto w-full max-w-[1500px] space-y-6">
-          <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <Link href="/officer/tickets" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#345B4A] hover:bg-[#F8FAF8]">Back to Assigned Tickets</Link>
-            <div className="mt-5 flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="mt-3 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Ticket #{selected.id}</p>
-                <h1 className="mt-2 break-words text-2xl font-semibold leading-tight text-[#172C46] sm:text-3xl">{selected.subject}</h1>
+                <h1 className="mt-1 break-words text-xl font-semibold leading-tight text-[#172C46] sm:text-2xl">{selected.subject}</h1>
               </div>
               <div className="flex flex-wrap gap-2">
                 <span className={"rounded-full px-3 py-1.5 text-xs font-semibold " + priorityBadgeClass}>{selected.priority} priority</span>
                 <span className="rounded-full bg-[#EAF1EC] px-3 py-1.5 text-xs font-semibold text-[#345B4A]">{selected.status}</span>
               </div>
             </div>
-            <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-3 xl:grid-cols-5">
+            <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3 xl:grid-cols-5">
               <div><dt className="text-xs text-slate-500">Customer ID</dt><dd className="mt-1 text-sm font-semibold text-[#172C46]">{selected.userId}</dd></div>
               <div><dt className="text-xs text-slate-500">Created</dt><dd className="mt-1 text-sm font-medium text-[#172C46]">{new Date(selected.createdAt).toLocaleString("en-IN")}</dd></div>
               <div><dt className="text-xs text-slate-500">Last updated</dt><dd className="mt-1 text-sm font-medium text-[#172C46]">{new Date(selected.updatedAt).toLocaleString("en-IN")}</dd></div>
@@ -412,38 +412,26 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
 
           <section className="space-y-4" aria-labelledby="ai-workspace-title">
             <div><p className="text-xs font-semibold uppercase tracking-wide text-[#78917E]">Officer tools</p><h2 id="ai-workspace-title" className="mt-1 text-xl font-semibold text-[#172C46]">AI workspace</h2></div>
-            <div className="grid gap-4 xl:grid-cols-2">
-              <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="grid items-stretch gap-4 xl:grid-cols-2">
+              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="flex min-h-14 items-center justify-between gap-3">
                   <div><h3 className="font-semibold text-[#172C46]">AI Summary</h3><p className="mt-1 text-sm text-slate-500">A concise overview of the ticket and its conversation.</p></div>
-                  <button onClick={generateAiSummary} disabled={summaryLoading || manualGenerationBusy} className="rounded-lg bg-[#172C46] px-4 py-2.5 text-sm font-medium text-white disabled:opacity-50">{summaryLoading ? "Generating..." : aiSummary ? "Regenerate Summary" : "Generate Summary"}</button>
+                  <button onClick={generateAiSummary} disabled={summaryLoading || manualGenerationBusy} className="h-10 shrink-0 whitespace-nowrap rounded-lg bg-[#172C46] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{summaryLoading ? "Generating..." : aiSummary ? "Regenerate Summary" : "Generate Summary"}</button>
                 </div>
                 {summaryLoading && <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600" role="status">Generating an AI summary...</p>}
                 {summaryError && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{summaryError}</p>}
                 {aiSummary ? <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-[#F5F8F6] p-4 text-sm leading-7 text-[#25354A]">{aiSummary}</p> : !summaryLoading && !summaryError && <p className="mt-4 text-sm text-slate-500">No summary generated yet</p>}
               </article>
 
-              <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="flex min-h-14 items-center justify-between gap-3">
                   <div><h3 className="font-semibold text-[#172C46]">Suggested Response</h3><p className="mt-1 text-sm text-slate-500">Review and edit this draft before using it in a customer reply.</p></div>
-                  <button onClick={suggestResponse} disabled={suggestionLoading || selectedTicketIsClosed || manualGenerationBusy} className="rounded-lg border border-[#456B58] px-4 py-2.5 text-sm font-semibold text-[#345B4A] disabled:opacity-50">{suggestionLoading ? "Generating..." : hasSuggestedResponse ? "Regenerate Response" : "Generate Response"}</button>
+                  <button onClick={suggestResponse} disabled={suggestionLoading || selectedTicketIsClosed || manualGenerationBusy} className="h-10 shrink-0 whitespace-nowrap rounded-lg border border-[#456B58] px-3 py-2 text-xs font-semibold text-[#345B4A] disabled:opacity-50">{suggestionLoading ? "Generating..." : hasSuggestedResponse ? "Regenerate Response" : "Generate Response"}</button>
                 </div>
                 {suggestionLoading && <p className="mt-4 text-sm text-slate-600" role="status">Generating a suggested response...</p>}
                 {suggestionError && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">{suggestionError}</p>}
-                {!hasSuggestedResponse && !suggestionLoading && !suggestionError && <p className="mt-4 text-sm text-slate-500">No response generated yet</p>}
-                {hasSuggestedResponse && <>
-                <label htmlFor="suggested-response" className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">Editable AI draft</label>
-                <textarea id="suggested-response" value={persistedSuggestedResponse} onChange={(event) => setPersistedSuggestedResponse(event.target.value)} rows={8} maxLength={3000} placeholder="Generate a suggested response to review and edit." className="mt-2 min-h-52 w-full resize-y rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-[#25354A] outline-none focus:border-[#6B8E80]" />
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-slate-500">This suggestion has not been sent.</p>
-                  <button onClick={() => {
-                    setDraft(persistedSuggestedResponse);
-                    latestDraftRef.current = persistedSuggestedResponse;
-                    setSuggestionApplied(true);
-                  }} disabled={!persistedSuggestedResponse.trim() || selectedTicketIsClosed} className="rounded-lg bg-[#EAF1EC] px-4 py-2.5 text-sm font-semibold text-[#345B4A] disabled:opacity-50">Use suggestion in reply draft</button>
-                </div>
-                {suggestionApplied && <p className="mt-3 text-sm font-medium text-[#456B58]" role="status">The suggestion is in the reply editor. It has not been sent.</p>}
-                </>}
+                {!hasSuggestedResponse && !suggestionLoading && !suggestionError && <p className="mt-3 text-sm text-slate-500">No response generated yet.</p>}
+                {hasSuggestedResponse && <p className="mt-3 rounded-lg bg-[#F5F8F6] px-3 py-2 text-xs leading-5 text-slate-600" role="status">The suggested response has been added to the reply box below. Review and edit it before sending.</p>}
                 {selectedTicketIsClosed && <p className="mt-3 text-xs text-slate-500">Closed tickets cannot receive replies.</p>}
               </article>
             </div>
@@ -453,25 +441,23 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
             </section>
           </section>
 
-          <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.6fr)]" aria-labelledby="conversation-title">
-            <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <section aria-labelledby="conversation-title">
+            <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#78917E]">Customer conversation</p><h2 id="conversation-title" className="mt-1 text-lg font-semibold text-[#172C46]">Conversation history</h2></div><button onClick={() => loadConversation(selected.id)} disabled={conversationLoading} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-[#345B4A] hover:bg-slate-50 disabled:opacity-50">Refresh</button></div>
-              <div className="mt-5 max-h-[34rem] min-h-48 space-y-4 overflow-y-auto rounded-xl bg-[#F8F9F7] p-4">
+              <div className="mt-4 max-h-[34rem] min-h-40 space-y-4 overflow-y-auto rounded-xl bg-[#F8F9F7] p-4">
                 {conversationLoading ? <p className="py-10 text-center text-sm text-slate-500" role="status">Loading messages...</p> : messages.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">No messages in this conversation yet.</p> : messages.map((item) => {
                   const isOfficer = item.senderRole.toLowerCase() === "officer";
                   return <div key={item.id} className={"flex " + (isOfficer ? "justify-end" : "justify-start")}><div className={"max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[82%] " + (isOfficer ? "rounded-br-sm bg-[#172C46] text-white" : "rounded-bl-sm border border-slate-100 bg-white text-[#25354A]")}><p className="mb-1 text-xs font-semibold opacity-70">{isOfficer ? "You" : "Customer"}</p><p className="whitespace-pre-wrap break-words text-sm leading-6">{item.message}</p><p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
                 })}
               </div>
-            </article>
-
-            <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-              <h3 className="font-semibold text-[#172C46]">Reply to customer</h3>
-              {selectedTicketIsClosed ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This ticket is closed. No further replies can be sent.</p> : <form onSubmit={sendMessage} className="mt-4"><textarea value={draft} onChange={(event) => {
-                const value = event.target.value;
-                setDraft(value);
-                latestDraftRef.current = value;
-                setSuggestionApplied(false);
-              }} maxLength={3000} rows={8} required placeholder="Write your reply to the customer..." className="min-h-52 w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 outline-none focus:border-[#6B8E80]" /><button type="submit" disabled={sending || !draft.trim()} className="mt-3 w-full rounded-lg bg-[#172C46] px-5 py-3 text-sm font-medium text-white disabled:opacity-50">{sending ? "Sending reply..." : "Send reply"}</button></form>}
+              <div className="mt-5 border-t border-slate-100 pt-5">
+                <h3 className="font-semibold text-[#172C46]">Reply to customer</h3>
+                {selectedTicketIsClosed ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">This ticket is closed. No further replies can be sent.</p> : <form onSubmit={sendMessage} className="mt-3"><textarea aria-label="Reply to customer" value={draft} onChange={(event) => {
+                  const value = event.target.value;
+                  setDraft(value);
+                  latestDraftRef.current = value;
+                }} maxLength={3000} rows={8} required placeholder="Write your reply to the customer..." className="min-h-56 max-h-[60vh] w-full resize-y [field-sizing:content] rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 outline-none focus:border-[#6B8E80]" /><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-[#172C46] px-6 py-3 text-sm font-medium text-white disabled:opacity-50">{sending ? "Sending reply..." : "Send reply"}</button></div></form>}
+              </div>
             </article>
           </section>
 

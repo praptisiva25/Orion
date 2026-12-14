@@ -123,12 +123,12 @@ export default function OfficerShell({
       </aside>
 
       <main className="min-w-0 flex-1 md:ml-64">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-6 md:px-10">
+        <header className="flex min-h-[84px] flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4 md:px-10">
           <div>
-            <h1 className="text-2xl font-semibold text-[#172C46]">
+            <h1 className="text-xl font-semibold text-[#172C46]">
               {title}
             </h1>
-            <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
+            <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
           </div>
 
           <div className="flex items-center gap-3">
