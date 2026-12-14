@@ -99,7 +99,7 @@ export default function CustomerShell({
     <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
       <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-60">
         <div className="border-b border-white/10 px-7 py-7">
-          <p className="text-xl font-bold tracking-[0.16em]">ORION BANK</p>
+          <p className="text-lg font-semibold tracking-[0.16em]">ORION BANK</p>
           <p className="mt-1 text-[10px] tracking-[0.22em] text-slate-300">
             BANKING, REIMAGINED.
           </p>
@@ -147,9 +147,9 @@ export default function CustomerShell({
       </aside>
 
       <main className="min-w-0 flex-1 md:ml-60">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-6 md:px-10">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-5 md:px-9">
           <div>
-            <h1 className="text-2xl font-semibold text-[#172C46]">
+            <h1 className="text-[23px] font-medium tracking-tight text-[#172C46]">
               {title}
             </h1>
             <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
@@ -173,7 +173,7 @@ export default function CustomerShell({
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1440px] p-5 md:p-8">{children}</div>
+        <div className="mx-auto max-w-[1600px] p-5 md:px-9 md:py-7">{children}</div>
       </main>
     </div>
   );

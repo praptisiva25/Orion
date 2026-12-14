@@ -10,8 +10,8 @@ type ConversationState = "all" | "none" | "waiting" | "replied";
 type TicketMeta = { messages: TicketMessage[]; loading: boolean; error?: string };
 
 const departments = ["Cards & Payments", "Accounts & Transfers", "Loans & Credit", "Digital Banking", "KYC & Profile", "General Support"];
-const fieldClass = "mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-[#26384e] outline-none transition focus:border-[#5B83B5] focus:ring-2 focus:ring-blue-100";
-const labelClass = "block text-xs font-semibold text-slate-600";
+const fieldClass = "mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-normal text-[#34465D] outline-none transition focus:border-[#7395BC] focus:ring-2 focus:ring-[#DCE8F5]";
+const labelClass = "block text-[11px] font-medium text-slate-600";
 
 function statusStyle(status: string) {
   switch (status.toLowerCase()) {
@@ -192,7 +192,7 @@ export default function SupportPage() {
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[#172C46]">{view === "create" ? "Create a support ticket" : "Your support tickets"}</h2>
+          <h2 className="text-[17px] font-medium text-[#172C46]">{view === "create" ? "Create a support ticket" : "Your support tickets"}</h2>
           <p className="mt-1 text-sm text-slate-500">{view === "create" ? "Tell us what happened. Our team will get back to you." : `${filteredTickets.length} of ${tickets.length} requests`}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -236,10 +236,10 @@ export default function SupportPage() {
           <section className="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-100 px-5 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h3 className="font-semibold text-[#172C46]">Support request history</h3><p className="mt-1 text-xs text-slate-500">Search, filter and open a request to see its conversation.</p></div>
+                <div><h3 className="font-medium text-[#172C46]">Support request history</h3><p className="mt-1 text-xs text-slate-500">Search, filter and open a request to see its conversation.</p></div>
                 <button type="button" onClick={() => void loadTickets()} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Refresh list</button>
               </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="mt-3 rounded-lg border border-slate-200 bg-[#F7F9FC] p-3"><div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                 <label className={labelClass}>Search requests
                   <input value={search} onChange={(e) => setSearch(e.target.value)} className={fieldClass} placeholder="Subject, details or ticket #" />
                 </label>
@@ -262,7 +262,7 @@ export default function SupportPage() {
                   <label className={labelClass}>To date<input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={fieldClass} /></label>
                 </div>
               </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              </div><div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500">{filteredTickets.length} matching tickets{unreadConversationData ? " · Some conversation states could not be checked" : ""}</p>
                 <button type="button" onClick={() => { setSearch(""); setDepartmentFilter("all"); setStatusFilter("all"); setPriorityFilter("all"); setConversationFilter("all"); setFromDate(""); setToDate(""); }} className="text-xs font-semibold text-[#315F91] hover:underline">Clear filters</button>
               </div>
