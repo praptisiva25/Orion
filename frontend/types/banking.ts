@@ -95,6 +95,21 @@ export interface AdminOfficer {
   departments: string[];
 }
 
+export interface AdminAccount {
+  id: number;
+  fullName: string;
+  email: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface TicketMessageAttachment {
+  id: number;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
 export interface AdminActivity {
   type: string;
   description: string;
@@ -244,6 +259,7 @@ export interface TicketMessage {
   senderRole: string;
   message: string;
   sentAt: string;
+  attachments?: TicketMessageAttachment[];
 }
 
 export interface NextBestActionEvidence {

@@ -124,6 +124,23 @@ public class OfficerController : ControllerBase
         return Ok(officers.Select(officer => new { officer.Id, officer.FullName, officer.Email, officer.IsActive, officer.CreatedAt, Departments = memberships.Where(item => item.OfficerId == officer.Id).Select(item => item.Department).OrderBy(item => item).ToList() }).ToList());
     }
 
+    [HttpGet("admins")]
+    public async Task<IActionResult> GetAdmins()
+    {
+        var admins = await _userManager.GetUsersInRoleAsync("Admin");
+        return Ok(admins
+            .OrderBy(admin => admin.FullName)
+            .Select(admin => new
+            {
+                admin.Id,
+                admin.FullName,
+                admin.Email,
+                admin.IsActive,
+                admin.CreatedAt
+            })
+            .ToList());
+    }
+
     [HttpPut("{id:int}/departments")]
     public async Task<IActionResult> UpdateOfficerDepartments(int id, UpdateOfficerDepartmentsRequestDto request)
     {

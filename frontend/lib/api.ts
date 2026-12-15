@@ -15,6 +15,7 @@ import type {
   AdminDashboard,
   AdminCustomer,
   AdminOfficer,
+  AdminAccount,
   AdminSupportTicket,
   AdminTicketMessage,
   AdminAuditLog,
@@ -192,6 +193,7 @@ export const bankingApi = {
     apiRequest<{ message: string; id: number; isActive: boolean }>(`/api/admin/customers/${id}/status?isActive=${isActive}`, { method: "PUT" }),
 
   getAdminOfficers: () => apiRequest<AdminOfficer[]>("/api/admin/officers"),
+  getAdminAdmins: () => apiRequest<AdminAccount[]>("/api/admin/officers/admins"),
   createAdminProfile: (data: { fullName: string; email: string; password: string }) =>
     apiRequest<{ message: string; adminId: number; fullName: string; email: string; role: string }>("/api/admin/officers/admins", { method: "POST", body: JSON.stringify(data) }),
   createAdminOfficer: (data: { fullName: string; email: string; password: string; departments: string[] }) =>
@@ -406,4 +408,19 @@ export const bankingApi = {
                 body: JSON.stringify({ message }),
             }
         ),
+
+    sendCustomerTicketMessageWithAttachments: (ticketId: number, message: string, files: File[]) => {
+      const form = new FormData();
+      form.append("message", message);
+      files.forEach((file) => form.append("files", file));
+      return apiRequest<{ message: string; data: TicketMessage }>(`/api/tickets/${ticketId}/messages/attachments`, { method: "POST", body: form });
+    },
+    sendOfficerTicketMessageWithAttachments: (ticketId: number, message: string, files: File[]) => {
+      const form = new FormData();
+      form.append("message", message);
+      files.forEach((file) => form.append("files", file));
+      return apiRequest<{ message: string; data: TicketMessage }>(`/api/tickets/${ticketId}/messages/attachments`, { method: "POST", body: form });
+    },
+    getTicketMessageAttachment: (ticketId: number, messageId: number, attachmentId: number) =>
+      apiFileRequest(`/api/tickets/${ticketId}/messages/${messageId}/attachments/${attachmentId}`),
 };

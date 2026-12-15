@@ -11,7 +11,7 @@ import AdminAuthContext from "@/components/admin/AdminAuthContext";
 const navigation = [
   ["Dashboard", "/admin"],
   ["Customers", "/admin/customers"],
-  ["Officers", "/admin/officers"],
+  ["Accounts", "/admin/accounts"],
   ["Banking Products", "/admin/products"],
   ["Applications", "/admin/applications"],
   ["KYC Reviews", "/admin/kyc"],

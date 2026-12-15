@@ -197,6 +197,7 @@ public class SupportTicketsController : ControllerBase
         var messages = await _db.TicketMessages
             .AsNoTracking()
             .Where(m => m.SupportTicketId == id)
+            .Include(m => m.Attachments)
             .OrderBy(m => m.SentAt)
             .Select(m => new TicketMessageResponseDto
             {
@@ -205,7 +206,14 @@ public class SupportTicketsController : ControllerBase
                 SenderUserId = m.SenderUserId,
                 SenderRole = m.SenderRole,
                 Message = m.Message,
-                SentAt = m.SentAt
+                SentAt = m.SentAt,
+                Attachments = m.Attachments.Select(attachment => new TicketMessageAttachmentDto
+                {
+                    Id = attachment.Id,
+                    FileName = attachment.FileName,
+                    ContentType = attachment.ContentType,
+                    SizeBytes = attachment.SizeBytes
+                }).ToList()
             })
             .ToListAsync();
 

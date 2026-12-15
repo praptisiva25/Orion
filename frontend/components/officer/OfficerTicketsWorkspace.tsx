@@ -25,6 +25,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
   const [rejecting, setRejecting] = useState(false);
   const [newStatus, setNewStatus] = useState("InProgress");
   const [draft, setDraft] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [loading, setLoading] = useState(true);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -148,6 +149,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
 
     const ticketId = initialTicketId;
     selectedTicketIdRef.current = ticketId;
+    setSelectedFiles([]);
     const detailsController = new AbortController();
     ticketDetailsAbortControllerRef.current = detailsController;
 
@@ -317,17 +319,38 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
     }
   }
 
+  async function openAttachment(messageId: number, attachmentId: number, fileName: string) {
+    if (!selected) return;
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    try {
+      const file = await bankingApi.getTicketMessageAttachment(selected.id, messageId, attachmentId);
+      const url = URL.createObjectURL(file);
+      if (popup) popup.location.href = url;
+      else {
+        const link = document.createElement("a");
+        link.href = url; link.download = fileName; link.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      popup?.close();
+      setError(err instanceof Error ? err.message : "Unable to open attachment.");
+    }
+  }
+
   async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || !draft.trim()) return;
+    if (!selected || (!draft.trim() && selectedFiles.length === 0)) return;
 
     setSending(true);
     setError("");
     setMessage("");
 
     try {
-      await bankingApi.sendOfficerTicketMessage(selected.id, draft.trim());
+      if (selectedFiles.length) await bankingApi.sendOfficerTicketMessageWithAttachments(selected.id, draft.trim(), selectedFiles);
+      else await bankingApi.sendOfficerTicketMessage(selected.id, draft.trim());
       setDraft("");
+      setSelectedFiles([]);
       latestDraftRef.current = "";
       await loadConversation(selected.id);
       if (!isDetailPage) await loadTickets();
@@ -471,7 +494,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
               <div className="mt-4 max-h-[34rem] min-h-40 space-y-4 overflow-y-auto rounded-xl bg-[#F8F9F7] p-4">
                 {conversationLoading ? <p className="py-10 text-center text-sm text-slate-500" role="status">Loading messages...</p> : messages.length === 0 ? <p className="py-10 text-center text-sm text-slate-500">No messages in this conversation yet.</p> : messages.map((item) => {
                   const isOfficer = item.senderRole.toLowerCase() === "officer";
-                  return <div key={item.id} className={"flex " + (isOfficer ? "justify-end" : "justify-start")}><div className={"max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[82%] " + (isOfficer ? "rounded-br-sm bg-[#172C46] text-white" : "rounded-bl-sm border border-slate-100 bg-white text-[#25354A]")}><p className="mb-1 text-xs font-semibold opacity-70">{isOfficer ? "You" : "Customer"}</p><p className="whitespace-pre-wrap break-words text-sm leading-6">{item.message}</p><p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
+                  return <div key={item.id} className={"flex " + (isOfficer ? "justify-end" : "justify-start")}><div className={"max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[82%] " + (isOfficer ? "rounded-br-sm bg-[#172C46] text-white" : "rounded-bl-sm border border-slate-100 bg-white text-[#25354A]")}><p className="mb-1 text-xs font-semibold opacity-70">{isOfficer ? "You" : "Customer"}</p>{item.message && <p className="whitespace-pre-wrap break-words text-sm leading-6">{item.message}</p>}{item.attachments?.length ? <div className="mt-2 space-y-1">{item.attachments.map(attachment => <button key={attachment.id} type="button" onClick={() => void openAttachment(item.id, attachment.id, attachment.fileName)} className="block max-w-full truncate text-left text-xs font-semibold underline underline-offset-2">{attachment.fileName} · {Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB</button>)}</div> : null}<p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
                 })}
               </div>
               <div className="mt-5 border-t border-slate-100 pt-5">
@@ -480,7 +503,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
                   const value = event.target.value;
                   setDraft(value);
                   latestDraftRef.current = value;
-                }} maxLength={3000} rows={8} required placeholder="Write your reply to the customer..." className="min-h-56 max-h-[60vh] w-full resize-y [field-sizing:content] rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 outline-none focus:border-[#6B8E80]" /><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-[#172C46] px-6 py-3 text-sm font-medium text-white disabled:opacity-50">{sending ? "Sending reply..." : "Send reply"}</button></div></form>}
+                }} maxLength={3000} rows={8} placeholder="Write your reply to the customer..." className="min-h-56 max-h-[60vh] w-full resize-y [field-sizing:content] rounded-xl border border-slate-200 px-4 py-3 text-sm leading-6 outline-none focus:border-[#6B8E80]" /><div className="mt-3"><label className="block text-xs font-medium text-slate-600">Attach files (up to 3, 10 MB each)<input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx" onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length > 3) { setError("You can attach up to 3 files per message."); return; } if (files.some(file => file.size > 10 * 1024 * 1024)) { setError("Each attachment must be 10 MB or smaller."); return; } setError(""); setSelectedFiles(files); }} className="mt-1 block w-full text-xs text-slate-500 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-700" /></label>{selectedFiles.length > 0 && <ul className="mt-2 space-y-1">{selectedFiles.map((file,index)=><li key={file.name + index} className="flex items-center justify-between gap-2 text-xs text-slate-600"><span className="truncate">{file.name}</span><button type="button" onClick={()=>setSelectedFiles(current=>current.filter((_,i)=>i!==index))} className="text-red-600">Remove</button></li>)}</ul>}</div><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || (!draft.trim() && selectedFiles.length===0)} className="rounded-lg bg-[#172C46] px-6 py-3 text-sm font-medium text-white disabled:opacity-50">{sending ? "Sending reply..." : "Send reply"}</button></div></form>}
               </div>
             </article>
           </section>

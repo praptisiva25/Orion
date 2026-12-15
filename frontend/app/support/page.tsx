@@ -38,6 +38,7 @@ export default function SupportPage() {
   const [priority, setPriority] = useState("Normal");
   const [department, setDepartment] = useState("General Support");
   const [draft, setDraft] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [view, setView] = useState<"create" | "list">("create");
   const [search, setSearch] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -90,6 +91,7 @@ export default function SupportPage() {
     setSelected(ticket);
     setMessages([]);
     setDraft("");
+    setSelectedFiles([]);
     setError("");
     setConversationLoading(true);
     setView("list");
@@ -139,14 +141,35 @@ export default function SupportPage() {
     }
   }
 
+  async function openAttachment(messageId: number, attachmentId: number, fileName: string) {
+    if (!selected) return;
+    const popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+    try {
+      const file = await bankingApi.getTicketMessageAttachment(selected.id, messageId, attachmentId);
+      const url = URL.createObjectURL(file);
+      if (popup) popup.location.href = url;
+      else {
+        const link = document.createElement("a");
+        link.href = url; link.download = fileName; link.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      popup?.close();
+      setError(err instanceof Error ? err.message : "Unable to open attachment.");
+    }
+  }
+
   async function sendMessage(event: React.FormEvent) {
     event.preventDefault();
-    if (!selected || !draft.trim()) return;
+    if (!selected || (!draft.trim() && selectedFiles.length === 0)) return;
     setSending(true);
     setError("");
     try {
-      await bankingApi.sendCustomerTicketMessage(selected.id, draft.trim());
+      if (selectedFiles.length) await bankingApi.sendCustomerTicketMessageWithAttachments(selected.id, draft.trim(), selectedFiles);
+      else await bankingApi.sendCustomerTicketMessage(selected.id, draft.trim());
       setDraft("");
+      setSelectedFiles([]);
       await refreshConversation();
       await loadTickets();
     } catch (err) {
@@ -286,10 +309,10 @@ export default function SupportPage() {
               <div className="max-h-[560px] min-h-[300px] space-y-3 overflow-y-auto bg-[#F7F9FC] p-4">
                 {conversationLoading ? <p className="py-12 text-center text-sm text-slate-500">Loading conversation…</p> : messages.length === 0 ? <div className="px-3 py-12 text-center"><p className="text-sm font-semibold text-[#172C46]">No conversation yet</p><p className="mt-1 text-xs text-slate-500">Send a message to start the conversation with our support team.</p></div> : messages.map((item) => {
                   const fromCustomer = item.senderRole.toLowerCase() === "customer";
-                  return <div key={item.id} className={`flex ${fromCustomer ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] rounded-xl px-3.5 py-3 ${fromCustomer ? "bg-[#172C46] text-white" : "border border-slate-200 bg-white text-[#26384e]"}`}><p className="mb-1 text-[11px] font-semibold opacity-70">{fromCustomer ? "You" : "Support officer"}</p><p className="whitespace-pre-wrap break-words text-sm leading-5">{item.message}</p><p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
+                  return <div key={item.id} className={`flex ${fromCustomer ? "justify-end" : "justify-start"}`}><div className={`max-w-[90%] rounded-xl px-3.5 py-3 ${fromCustomer ? "bg-[#172C46] text-white" : "border border-slate-200 bg-white text-[#26384e]"}`}><p className="mb-1 text-[11px] font-semibold opacity-70">{fromCustomer ? "You" : "Support officer"}</p>{item.message && <p className="whitespace-pre-wrap break-words text-sm leading-5">{item.message}</p>}{item.attachments?.length ? <div className="mt-2 space-y-1">{item.attachments.map(attachment => <button key={attachment.id} type="button" onClick={() => void openAttachment(item.id, attachment.id, attachment.fileName)} className="block max-w-full truncate text-left text-xs font-semibold underline underline-offset-2">{attachment.fileName} · {Math.max(1, Math.round(attachment.sizeBytes / 1024))} KB</button>)}</div> : null}<p className="mt-2 text-right text-[10px] opacity-60">{new Date(item.sentAt).toLocaleString("en-IN")}</p></div></div>;
                 })}
               </div>
-              {selected.status.toLowerCase() === "closed" ? <p className="border-t border-slate-100 px-5 py-4 text-xs text-slate-500">This ticket is closed. You cannot send further messages.</p> : <form onSubmit={sendMessage} className="border-t border-slate-100 p-4"><label className={labelClass}>Reply to support</label><textarea value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={3000} rows={3} required placeholder="Write your message…" className={fieldClass} /><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-[#172C46] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243F60] disabled:opacity-50">{sending ? "Sending…" : "Send message"}</button></div></form>}
+              {selected.status.toLowerCase() === "closed" ? <p className="border-t border-slate-100 px-5 py-4 text-xs text-slate-500">This ticket is closed. You cannot send further messages.</p> : <form onSubmit={sendMessage} className="border-t border-slate-100 p-4"><label className={labelClass}>Reply to support</label><textarea value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={3000} rows={3} placeholder="Write your message…" className={fieldClass} /><div className="mt-3"><label className={labelClass}>Attach files (up to 3, 10 MB each)<input type="file" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx" onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length > 3) { setError("You can attach up to 3 files per message."); return; } if (files.some(file => file.size > 10 * 1024 * 1024)) { setError("Each attachment must be 10 MB or smaller."); return; } setError(""); setSelectedFiles(files); }} className="mt-1 block w-full text-xs text-slate-500 file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-700" /></label>{selectedFiles.length > 0 && <ul className="mt-2 space-y-1">{selectedFiles.map((file,index)=><li key={file.name + index} className="flex items-center justify-between gap-2 text-xs text-slate-600"><span className="truncate">{file.name}</span><button type="button" onClick={()=>setSelectedFiles(current=>current.filter((_,i)=>i!==index))} className="text-red-600">Remove</button></li>)}</ul>}</div><div className="mt-3 flex justify-end"><button type="submit" disabled={sending || (!draft.trim() && selectedFiles.length===0)} className="rounded-lg bg-[#172C46] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243F60] disabled:opacity-50">{sending ? "Sending…" : "Send message"}</button></div></form>}
             </aside>
           )}
         </div>

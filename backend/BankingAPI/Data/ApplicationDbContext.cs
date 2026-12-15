@@ -27,6 +27,7 @@ namespace BankingAPI.Data
         public DbSet<OfficerDepartment> OfficerDepartments => Set<OfficerDepartment>();
         public DbSet<TicketAssignmentHistory> TicketAssignmentHistories => Set<TicketAssignmentHistory>();
         public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
+        public DbSet<TicketMessageAttachment> TicketMessageAttachments => Set<TicketMessageAttachment>();
         public DbSet<TicketSentimentJob> TicketSentimentJobs => Set<TicketSentimentJob>();
         public DbSet<TicketSentiment> TicketSentiments => Set<TicketSentiment>();
         public DbSet<TicketAiWorkflow> TicketAiWorkflows => Set<TicketAiWorkflow>();
@@ -114,6 +115,17 @@ namespace BankingAPI.Data
             
             modelBuilder.Entity<TicketMessage>()
             .HasIndex(m => new { m.SupportTicketId, m.SentAt });
+
+            modelBuilder.Entity<TicketMessageAttachment>(entity =>
+            {
+                entity.Property(item => item.FileName).HasMaxLength(180);
+                entity.Property(item => item.ContentType).HasMaxLength(150);
+                entity.Property(item => item.StorageProvider).HasMaxLength(20);
+                entity.Property(item => item.StorageKey).HasMaxLength(512);
+                entity.HasOne<TicketMessage>().WithMany(message => message.Attachments)
+                    .HasForeignKey(item => item.TicketMessageId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(item => item.TicketMessageId);
+            });
 
             modelBuilder.Entity<TicketSentimentJob>(entity =>
             {

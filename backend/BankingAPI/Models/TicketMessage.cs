@@ -17,4 +17,6 @@ public class TicketMessage
     public string Message { get; set; } = string.Empty;
 
     public DateTime SentAt { get; set; } = DateTime.UtcNow;
+
+    public ICollection<TicketMessageAttachment> Attachments { get; set; } = new List<TicketMessageAttachment>();
 }

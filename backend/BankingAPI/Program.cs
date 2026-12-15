@@ -34,9 +34,13 @@ if (string.Equals(kycStorage.Provider, "S3", StringComparison.OrdinalIgnoreCase)
     var region = RegionEndpoint.GetBySystemName(kycStorage.Region);
     builder.Services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(new AmazonS3Config { RegionEndpoint = region }));
     builder.Services.AddSingleton<IKycFileStorage, S3KycFileStorage>();
+    builder.Services.AddSingleton<ITicketAttachmentStorage, S3TicketAttachmentStorage>();
 }
 else if (string.Equals(kycStorage.Provider, "Local", StringComparison.OrdinalIgnoreCase))
+{
     builder.Services.AddSingleton<IKycFileStorage, LocalKycFileStorage>();
+    builder.Services.AddSingleton<ITicketAttachmentStorage, LocalTicketAttachmentStorage>();
+}
 else throw new InvalidOperationException("KycStorage:Provider must be Local or S3.");
 
 builder.Services.AddCors(options =>

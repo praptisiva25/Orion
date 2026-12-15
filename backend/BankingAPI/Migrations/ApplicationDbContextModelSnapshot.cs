@@ -639,6 +639,23 @@ namespace BankingAPI.Migrations
                     b.HasIndex("SupportTicketId", "SentAt");
 
                     b.ToTable("TicketMessages");
+
+                    b.Navigation("Attachments");
+                });
+
+            modelBuilder.Entity("BankingAPI.Models.TicketMessageAttachment", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("integer");
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(150).HasColumnType("character varying(150)");
+                    b.Property<string>("FileName").IsRequired().HasMaxLength(180).HasColumnType("character varying(180)");
+                    b.Property<long>("SizeBytes").HasColumnType("bigint");
+                    b.Property<string>("StorageKey").IsRequired().HasMaxLength(512).HasColumnType("character varying(512)");
+                    b.Property<string>("StorageProvider").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<int>("TicketMessageId").HasColumnType("integer");
+                    b.HasKey("Id");
+                    b.HasIndex("TicketMessageId");
+                    b.ToTable("TicketMessageAttachments");
                 });
 
             modelBuilder.Entity("BankingAPI.Models.TicketSentiment", b =>
@@ -974,6 +991,15 @@ namespace BankingAPI.Migrations
                     b.HasOne("BankingAPI.Models.SupportTicket", null)
                         .WithMany()
                         .HasForeignKey("SupportTicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BankingAPI.Models.TicketMessageAttachment", b =>
+                {
+                    b.HasOne("BankingAPI.Models.TicketMessage", null)
+                        .WithMany("Attachments")
+                        .HasForeignKey("TicketMessageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
