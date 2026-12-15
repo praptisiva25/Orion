@@ -219,6 +219,16 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+
+    // Keep the database diagnostic endpoint out of production.
+    app.MapGet("/db-test", async (ApplicationDbContext db) =>
+    {
+        var connected = await db.Database.CanConnectAsync();
+
+        return connected
+            ? Results.Ok("Connected to Neon PostgreSQL!")
+            : Results.Problem("Could not connect to Neon.");
+    });
 }
 
 if (!app.Environment.IsDevelopment())
@@ -230,15 +240,6 @@ app.UseCors("FrontendPolicy");
 
 app.UseAuthentication();
 app.UseAuthorization();
-
-app.MapGet("/db-test", async (ApplicationDbContext db) =>
-{
-    var connected = await db.Database.CanConnectAsync();
-
-    return connected
-        ? Results.Ok("Connected to Neon PostgreSQL!")
-        : Results.Problem("Could not connect to Neon.");
-});
 
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }))

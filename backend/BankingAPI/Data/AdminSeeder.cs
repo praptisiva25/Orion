@@ -38,17 +38,6 @@ public static class AdminSeeder
                 throw new InvalidOperationException(
                     string.Join("; ", createResult.Errors.Select(e => e.Description)));
         }
-        else
-        {
-            user.IsActive = true;
-            user.EmailConfirmed = true;
-
-            var updateResult = await userManager.UpdateAsync(user);
-
-            if (!updateResult.Succeeded)
-                throw new InvalidOperationException(
-                    string.Join("; ", updateResult.Errors.Select(e => e.Description)));
-        }
 
         if (!await userManager.IsInRoleAsync(user, "Admin"))
         {

@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# ASP.NET Core environment-specific settings may contain local secrets
+**/appsettings.Development.json
+**/appsettings.*.local.json
+
 # Private customer data
 PrivateUploads/
 
