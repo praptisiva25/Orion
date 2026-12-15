@@ -155,16 +155,17 @@ public sealed class TicketSentimentWorker(
             await RecordFailureAsync(jobId.Value, lease,
                 exception.Kind == SentimentFailureKind.Transient, exception.Kind.ToString(), cancellationToken);
         }
-        catch (DbUpdateException exception)
+        catch (DbUpdateException exception) 
         {
-            var transient = PersistenceFailureClassifier.IsTransient(exception);
+            
             logger.LogWarning(
                 exception,
                 "Ticket sentiment result persistence failed; failureCategory={FailureCategory}; retryable={Retryable}.",
-                transient ? "TransientPersistenceFailure" : "PermanentPersistenceFailure",
-                transient);
-            await RecordFailureAsync(jobId.Value, lease, transient,
-                transient ? "TransientPersistenceFailure" : "PermanentPersistenceFailure", cancellationToken);
+                "PermanentPersistenceFailure" ,
+                false);
+
+            await RecordFailureAsync(jobId.Value, lease,false,
+              "PermanentPersistenceFailure", cancellationToken);
         }
         catch (Exception exception)
         {

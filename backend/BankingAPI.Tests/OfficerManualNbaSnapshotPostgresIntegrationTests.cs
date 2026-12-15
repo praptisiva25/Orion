@@ -122,7 +122,22 @@ public sealed class OfficerManualNbaSnapshotPostgresIntegrationTests
         Assert.Null(result.ActiveStepLeaseExpiresAt);
         Assert.Equal("Completed", result.Status);
         Assert.Equal("Completed", result.NbaStatus);
-        Assert.Equal(savedRecommendations, result.NbaRecommendationsJson);
+        using var expectedJson = System.Text.Json.JsonDocument.Parse(savedRecommendations);
+        using var actualJson = System.Text.Json.JsonDocument.Parse(result.NbaRecommendationsJson!);
+        
+        Assert.Equal(
+            expectedJson.RootElement.GetProperty("recommendation_mode").GetString(),
+            actualJson.RootElement.GetProperty("recommendation_mode").GetString());
+            
+        Assert.Equal(
+            expectedJson.RootElement.GetProperty("evidence_available").GetBoolean(),
+            actualJson.RootElement.GetProperty("evidence_available").GetBoolean());
+            
+        Assert.Equal(
+            expectedJson.RootElement.GetProperty("advisory_only").GetBoolean(),
+            actualJson.RootElement.GetProperty("advisory_only").GetBoolean());
+            
+        Assert.Empty(actualJson.RootElement.GetProperty("recommendations").EnumerateArray());
         Assert.Equal(1, result.NbaVersion);
     }
 

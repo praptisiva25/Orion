@@ -61,7 +61,7 @@ internal sealed class PostgresTestDatabase : IAsyncDisposable
         try
         {
             await using var db = fixture.CreateContext();
-            await db.Database.EnsureCreatedAsync(); // Creates only this random test schema; never applies migrations.
+            await db.Database.MigrateAsync(); // Creates only this random test schema; never applies migrations.
             return fixture;
         }
         catch

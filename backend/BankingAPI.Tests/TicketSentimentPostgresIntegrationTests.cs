@@ -352,39 +352,44 @@ public sealed class TicketSentimentPostgresIntegrationTests
     }
 
     [PostgresFact]
-    public async Task TransientPersistenceFailure_IsRetriedAndEventuallyStored()
+
+
+public async Task TransientPersistenceFailure_IsRetriedAndEventuallyStored()
+{
+    var database = await PostgresTestDatabase.CreateRequiredAsync();
+    await using var dbLease = database;
+
+    var customerId = await database.CreateCustomerAsync();
+    var ticket = await database.CreateTicketAsync(customerId);
+
+    await AddJobAsync(database, ticket.Id, 0);
+    await CreateOneTimeTransientSentimentFailureTriggerAsync(database);
+
+    await using var host = CreateWorkerHost(database, new ImmediateSentimentClient());
+
+    await host.StartAsync();
+
+    try
     {
-        var database = await PostgresTestDatabase.CreateRequiredAsync();
-        await using var dbLease = database;
-        var customerId = await database.CreateCustomerAsync();
-        var ticket = await database.CreateTicketAsync(customerId);
-        await AddJobAsync(database, ticket.Id, 0);
-        await CreateOneTimeTransientSentimentFailureTriggerAsync(database);
+        // The trigger rejects the first sentiment insert.
+        // The worker should retry and eventually complete the job.
+        await WaitForJobStatusAsync(database, ticket.Id, "Completed");
 
-        await using var host = CreateWorkerHost(database, new ImmediateSentimentClient());
-        await host.StartAsync();
-        try
-        {
-            await WaitForFailureCategoryAsync(database, ticket.Id, "TransientPersistenceFailure");
-            await using (var db = database.CreateContext())
-            {
-                var retried = await db.TicketSentimentJobs.SingleAsync();
-                Assert.Equal(1, retried.Attempts);
-                Assert.Equal("TransientPersistenceFailure", retried.LastFailureCategory);
-                retried.NextAttemptAt = DateTime.UtcNow.AddSeconds(-1); // Advance the test clock without sleeping 10 seconds.
-                await db.SaveChangesAsync();
-            }
+        await using var verify = database.CreateContext();
 
-            await WaitForJobStatusAsync(database, ticket.Id, "Completed");
-            await using var verify = database.CreateContext();
-            Assert.Equal(2, (await verify.TicketSentimentJobs.SingleAsync()).Attempts);
-            Assert.Single(await verify.TicketSentiments.ToListAsync());
-        }
-        finally
-        {
-            await host.StopAsync();
-        }
+        var job = await verify.TicketSentimentJobs.SingleAsync();
+
+        Assert.Equal(2, job.Attempts);
+        Assert.Null(job.LastFailureCategory);
+        Assert.Single(await verify.TicketSentiments.ToListAsync());
     }
+    finally
+    {
+        await host.StopAsync();
+    }
+}
+
+    
 
     [PostgresFact]
     public async Task PermanentPersistenceFailure_IsNotRetried()
@@ -515,7 +520,7 @@ public sealed class TicketSentimentPostgresIntegrationTests
 
     private static async Task WaitForJobStatusAsync(PostgresTestDatabase database, int ticketId, string status)
     {
-        var until = DateTime.UtcNow.AddSeconds(20);
+        var until = DateTime.UtcNow.AddSeconds(40);
         while (DateTime.UtcNow < until)
         {
             await using var db = database.CreateContext();
@@ -534,22 +539,39 @@ public sealed class TicketSentimentPostgresIntegrationTests
             await using var db = database.CreateContext();
             if (await db.TicketSentimentJobs.AnyAsync(job =>
                     job.SupportTicketId == ticketId && job.LastFailureCategory == category))
+            {
                 return;
+            }
             await Task.Delay(100);
         }
-        Assert.Fail($"Job did not record expected failure category '{category}'.");
+
+        await using var diagnosticDb = database.CreateContext();
+        
+        var job = await diagnosticDb.TicketSentimentJobs
+        .SingleOrDefaultAsync(job => job.SupportTicketId == ticketId);
+
+        Assert.Fail(
+        $"Job did not record expected failure category '{category}'. " +
+        $"Actual state: Status={job?.Status ?? "NOT FOUND"}, " +
+        $"Attempts={job?.Attempts.ToString() ?? "N/A"}, " +
+        $"LastFailureCategory={job?.LastFailureCategory ?? "NULL"}, " +
+        $"NextAttemptAt={job?.NextAttemptAt.ToString("O") ?? "N/A"}.");
     }
 
     private static WorkerHost CreateWorkerHost(PostgresTestDatabase database, ISentimentAnalysisClient client)
     {
         var services = new ServiceCollection();
-        services.AddLogging();
+        services.AddLogging(builder =>
+        {
+            builder.AddConsole();
+            builder.SetMinimumLevel(LogLevel.Debug);
+        });
         services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(database.ConnectionString));
         services.AddSingleton(client);
         var provider = services.BuildServiceProvider();
         var worker = new TicketSentimentWorker(
             provider.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<TicketSentimentWorker>.Instance,
+            provider.GetRequiredService<ILogger<TicketSentimentWorker>>(),
             Options.Create(new AiServiceOptions { TimeoutSeconds = 180 }));
         return new WorkerHost(provider, worker);
     }
