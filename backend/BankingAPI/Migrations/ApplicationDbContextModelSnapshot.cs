@@ -369,6 +369,26 @@ namespace BankingAPI.Migrations
                     b.ToTable("ProductApplications");
                 });
 
+            modelBuilder.Entity("BankingAPI.Models.TicketAssignmentHistory", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("integer");
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+                    b.Property<string>("Action").IsRequired().HasMaxLength(40).HasColumnType("character varying(40)");
+                    b.Property<int>("ActorUserId").HasColumnType("integer");
+                    b.Property<string>("ActorRole").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("timestamp with time zone");
+                    b.Property<int?>("FromOfficerId").HasColumnType("integer");
+                    b.Property<string>("Reason").IsRequired().HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<int>("SupportTicketId").HasColumnType("integer");
+                    b.Property<int?>("ToOfficerId").HasColumnType("integer");
+                    b.HasKey("Id");
+                    b.HasIndex("ActorUserId");
+                    b.HasIndex("FromOfficerId");
+                    b.HasIndex("ToOfficerId");
+                    b.HasIndex("SupportTicketId", "CreatedAt");
+                    b.ToTable("TicketAssignmentHistories");
+                });
+
             modelBuilder.Entity("BankingAPI.Models.SupportTicket", b =>
                 {
                     b.Property<int>("Id")
@@ -423,6 +443,14 @@ namespace BankingAPI.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("SupportTickets");
+                });
+
+            modelBuilder.Entity("BankingAPI.Models.TicketAssignmentHistory", b =>
+                {
+                    b.HasOne("BankingAPI.Models.ApplicationUser", null).WithMany().HasForeignKey("ActorUserId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("BankingAPI.Models.ApplicationUser", null).WithMany().HasForeignKey("FromOfficerId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("BankingAPI.Models.ApplicationUser", null).WithMany().HasForeignKey("ToOfficerId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("BankingAPI.Models.SupportTicket", null).WithMany().HasForeignKey("SupportTicketId").OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
 
             modelBuilder.Entity("BankingAPI.Models.TicketAiWorkflow", b =>

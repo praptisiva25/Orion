@@ -98,6 +98,23 @@ public class OfficerController : ControllerBase
         });
     }
 
+    [HttpPost("admins")]
+    public async Task<IActionResult> CreateAdmin(CreateAdminRequestDto request)
+    {
+        var email = request.Email.Trim();
+        if (await _userManager.FindByEmailAsync(email) is not null)
+            return BadRequest(new { message = "An account with this email already exists." });
+        var admin = new ApplicationUser { UserName = email, Email = email, FullName = request.FullName.Trim(), EmailConfirmed = false, IsActive = true };
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var created = await _userManager.CreateAsync(admin, request.Password);
+        if (!created.Succeeded) return BadRequest(new { message = string.Join(" ", created.Errors.Select(error => error.Description)) });
+        var role = await _userManager.AddToRoleAsync(admin, "Admin");
+        if (!role.Succeeded) return BadRequest(new { message = string.Join(" ", role.Errors.Select(error => error.Description)) });
+        await _auditLog.LogAsync(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!), "Admin Created", "ApplicationUser", admin.Id, $"Admin created administrator account for {admin.Email}.");
+        await transaction.CommitAsync();
+        return Ok(new { message = "Admin account created successfully.", adminId = admin.Id, fullName = admin.FullName, email = admin.Email, role = "Admin" });
+    }
+
     [HttpGet]
     public async Task<IActionResult> GetOfficers()
     {

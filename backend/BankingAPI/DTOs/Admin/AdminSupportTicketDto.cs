@@ -15,6 +15,7 @@ public class AdminSupportTicketDto
     public string Department { get; set; } = "General Support";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public List<BankingAPI.DTOs.SupportTickets.TicketAssignmentHistoryDto> AssignmentHistory { get; set; } = new();
 }
 
 public class AssignAdminTicketRequestDto

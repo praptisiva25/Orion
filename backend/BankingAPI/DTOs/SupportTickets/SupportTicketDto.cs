@@ -43,4 +43,23 @@ public class SupportTicketResponseDto
     public string Department { get; set; } = "General Support";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public List<TicketAssignmentHistoryDto> AssignmentHistory { get; set; } = new();
+}
+
+public class RejectTicketRequestDto
+{
+    [Range(1, int.MaxValue)] public int TargetOfficerId { get; set; }
+    [Required, MaxLength(500)] public string Reason { get; set; } = string.Empty;
+}
+
+public class TicketAssignmentHistoryDto
+{
+    public int Id { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public string ActorRole { get; set; } = string.Empty;
+    public string ActorName { get; set; } = string.Empty;
+    public string? FromOfficerName { get; set; }
+    public string? ToOfficerName { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
 }

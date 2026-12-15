@@ -19,6 +19,10 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
+  const [reassignmentOptions, setReassignmentOptions] = useState<Array<{ id: number; fullName: string; email: string; department: string }>>([]);
+  const [targetOfficerId, setTargetOfficerId] = useState("");
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const [newStatus, setNewStatus] = useState("InProgress");
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
@@ -165,11 +169,16 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
           }
         }
 
-        const [ticketMessages] = await Promise.all([
+        const [ticketMessages, options] = await Promise.all([
           bankingApi.getOfficerTicketMessages(ticketId, detailsController.signal),
+          bankingApi.getOfficerTicketReassignmentOptions(ticketId),
           loadPersistedAiResults(ticketId, detailsController.signal),
         ]);
-        if (!detailsController.signal.aborted && selectedTicketIdRef.current === ticketId) setMessages(ticketMessages);
+        if (!detailsController.signal.aborted && selectedTicketIdRef.current === ticketId) {
+          setMessages(ticketMessages);
+          setReassignmentOptions(options);
+          setTargetOfficerId(options[0]?.id.toString() ?? "");
+        }
       } catch {
         if (!detailsController.signal.aborted && selectedTicketIdRef.current === ticketId) {
           setError("Unable to reopen this assigned ticket. Refresh the ticket list and try again.");
@@ -271,6 +280,19 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
       finishManualGeneration("SuggestedResponse", controller);
       if (selectedTicketIdRef.current === ticketId) setSuggestionLoading(false);
     }
+  }
+
+  async function rejectTicket(event: React.FormEvent) {
+    event.preventDefault();
+    if (!selected || !targetOfficerId || rejectionReason.trim().length < 3) return;
+    setRejecting(true); setError(""); setMessage("");
+    try {
+      const result = await bankingApi.rejectOfficerTicket(selected.id, Number(targetOfficerId), rejectionReason.trim());
+      setMessage(result.message);
+      window.location.assign("/officer/tickets");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to reject and reassign ticket.");
+    } finally { setRejecting(false); }
   }
 
   async function updateStatus() {
@@ -410,6 +432,8 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
             <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{selected.description}</p>
           </section>
 
+          {selected.assignmentHistory && selected.assignmentHistory.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="assignment-history-title"><p className="text-xs font-semibold uppercase tracking-wide text-[#78917E]">Audit trail</p><h2 id="assignment-history-title" className="mt-1 text-lg font-semibold text-[#172C46]">Assignment history</h2><ol className="mt-4 space-y-4">{selected.assignmentHistory.map((entry) => <li key={entry.id} className="border-l-2 border-[#78917E] pl-4"><p className="text-sm font-semibold text-[#172C46]">{entry.action}</p><p className="mt-1 text-sm text-slate-600">{entry.actorName} ({entry.actorRole}) {entry.fromOfficerName ? `passed from ${entry.fromOfficerName}` : "created assignment"} {entry.toOfficerName ? `to ${entry.toOfficerName}` : ""}</p><p className="mt-1 text-xs text-slate-500">{entry.reason}</p><time className="mt-1 block text-xs text-slate-400">{new Date(entry.createdAt).toLocaleString("en-IN")}</time></li>)}</ol></section>}
+
           <section className="space-y-4" aria-labelledby="ai-workspace-title">
             <div><p className="text-xs font-semibold uppercase tracking-wide text-[#78917E]">Officer tools</p><h2 id="ai-workspace-title" className="mt-1 text-xl font-semibold text-[#172C46]">AI workspace</h2></div>
             <div className="grid items-stretch gap-4 xl:grid-cols-2">
@@ -460,6 +484,8 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
               </div>
             </article>
           </section>
+
+          <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm" aria-labelledby="reject-ticket-title"><h2 id="reject-ticket-title" className="text-lg font-semibold text-[#172C46]">Reject and pass ticket</h2><p className="mt-1 text-sm text-slate-500">Pass this ticket to another active officer in {selected.department} or General Support. Your action and reason will remain in the audit history.</p>{reassignmentOptions.length === 0 ? <p className="mt-3 text-sm text-slate-500">No eligible active officers are currently available. Contact an administrator for reassignment.</p> : <form onSubmit={rejectTicket} className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_auto]"><label className="text-xs text-slate-600">Pass to<select required value={targetOfficerId} onChange={(event) => setTargetOfficerId(event.target.value)} className={fieldClass}><option value="">Select officer</option>{reassignmentOptions.map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.department}</option>)}</select></label><label className="text-xs text-slate-600">Reason for rejection<input required minLength={3} maxLength={500} value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} className={fieldClass} placeholder="Explain why this ticket is being passed" /></label><button type="submit" disabled={rejecting || !targetOfficerId || rejectionReason.trim().length < 3} className="self-end rounded-lg border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800 disabled:opacity-50">{rejecting ? "Passing..." : "Reject & pass ticket"}</button></form>}</section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="ticket-management-title">
             <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#78917E]">Ticket management</p><h2 id="ticket-management-title" className="mt-1 text-lg font-semibold text-[#172C46]">Update ticket status</h2><select value={newStatus} onChange={(event) => setNewStatus(event.target.value)} disabled={selectedTicketIsClosed} className={fieldClass}><option value="Open">Open</option><option value="InProgress">In progress</option><option value="Resolved">Resolved</option><option value="Closed">Closed</option></select></div><button onClick={updateStatus} disabled={saving || newStatus === selected.status || selectedTicketIsClosed} className="rounded-lg bg-[#172C46] px-5 py-3 text-sm font-medium text-white disabled:opacity-50">{saving ? "Updating..." : "Save status"}</button></div>

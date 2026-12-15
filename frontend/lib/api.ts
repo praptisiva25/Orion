@@ -11,6 +11,7 @@ import type {
   UpdateProfileRequest,
   CreateTicketRequest,
   TicketMessage,
+  TicketAssignmentHistory,
   AdminDashboard,
   AdminCustomer,
   AdminOfficer,
@@ -191,6 +192,8 @@ export const bankingApi = {
     apiRequest<{ message: string; id: number; isActive: boolean }>(`/api/admin/customers/${id}/status?isActive=${isActive}`, { method: "PUT" }),
 
   getAdminOfficers: () => apiRequest<AdminOfficer[]>("/api/admin/officers"),
+  createAdminProfile: (data: { fullName: string; email: string; password: string }) =>
+    apiRequest<{ message: string; adminId: number; fullName: string; email: string; role: string }>("/api/admin/officers/admins", { method: "POST", body: JSON.stringify(data) }),
   createAdminOfficer: (data: { fullName: string; email: string; password: string; departments: string[] }) =>
     apiRequest<{ message: string; officerId: number; fullName: string; email: string; role: string }>("/api/admin/officers", { method: "POST", body: JSON.stringify(data) }),
   updateAdminOfficerDepartments: (id: number, departments: string[]) => apiRequest<{ message: string; officerId: number; departments: string[] }>(`/api/admin/officers/${id}/departments`, { method: "PUT", body: JSON.stringify({ departments }) }),
@@ -212,7 +215,7 @@ export const bankingApi = {
     return apiRequest<AdminSupportTicket[]>(`/api/admin/support-tickets${params.size ? `?${params}` : ""}`);
   },
   getAdminSupportTicket: (id: number) =>
-    apiRequest<{ ticket: AdminSupportTicket; messages: AdminTicketMessage[] }>(`/api/admin/support-tickets/${id}`),
+    apiRequest<{ ticket: AdminSupportTicket; messages: AdminTicketMessage[]; assignmentHistory: TicketAssignmentHistory[] }>(`/api/admin/support-tickets/${id}`),
   assignAdminSupportTicket: (id: number, officerId: number | null) =>
     apiRequest<{ message: string; ticketId: number; assignedOfficerId: number | null; assignedOfficerName: string | null }>(`/api/admin/support-tickets/${id}/assignment`, { method: "PUT", body: JSON.stringify({ officerId }) }),
   getAdminAuditLogs: (filters: { search?: string; action?: string; entityType?: string; category?: string; actorId?: number; entityId?: number; fromDate?: string; toDate?: string; page?: number; pageSize?: number } = {}) => {
@@ -306,6 +309,10 @@ export const bankingApi = {
         return apiRequest<SupportTicket[]>(`/api/officer/tickets/history${params.size ? `?${params}` : ""}`);
     },
 
+    getOfficerTicketReassignmentOptions: (id: number) =>
+      apiRequest<Array<{ id: number; fullName: string; email: string; department: string }>>(`/api/officer/tickets/${id}/reassignment-options`),
+    rejectOfficerTicket: (id: number, targetOfficerId: number, reason: string) =>
+      apiRequest<{ message: string; ticketId: number; assignedOfficerId: number; assignedOfficerName: string }>(`/api/officer/tickets/${id}/reject`, { method: "POST", body: JSON.stringify({ targetOfficerId, reason }) }),
     getOfficerTicket: (id: number, signal?: AbortSignal) =>
         apiRequest<SupportTicket>(`/api/officer/tickets/${id}`, { signal }),
 

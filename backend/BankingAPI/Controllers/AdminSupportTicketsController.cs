@@ -116,7 +116,17 @@ public class AdminSupportTicketsController : ControllerBase
                                   message.Message,
                                   message.SentAt
                               }).ToListAsync();
-        return Ok(new { ticket, messages });
+        var assignmentHistory = await (from item in _db.TicketAssignmentHistories.AsNoTracking()
+            join actor in _db.Users.AsNoTracking() on item.ActorUserId equals actor.Id
+            join previous in _db.Users.AsNoTracking() on item.FromOfficerId equals (int?)previous.Id into previousUsers
+            from previous in previousUsers.DefaultIfEmpty()
+            join next in _db.Users.AsNoTracking() on item.ToOfficerId equals (int?)next.Id into nextUsers
+            from next in nextUsers.DefaultIfEmpty()
+            where item.SupportTicketId == id
+            orderby item.CreatedAt descending
+            select new BankingAPI.DTOs.SupportTickets.TicketAssignmentHistoryDto { Id = item.Id, Action = item.Action, ActorRole = item.ActorRole, ActorName = actor.FullName, FromOfficerName = previous == null ? null : previous.FullName, ToOfficerName = next == null ? null : next.FullName, Reason = item.Reason, CreatedAt = item.CreatedAt }).ToListAsync();
+        ticket.AssignmentHistory = assignmentHistory;
+        return Ok(new { ticket, messages, assignmentHistory });
     }
 
     [HttpPut("{id:int}/assignment")]
@@ -147,6 +157,8 @@ public class AdminSupportTicketsController : ControllerBase
         await _db.SaveChangesAsync();
 
         var adminId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        _db.TicketAssignmentHistories.Add(new BankingAPI.Models.TicketAssignmentHistory { SupportTicketId = id, ActorUserId = adminId, ActorRole = "Admin", FromOfficerId = previousOfficerId, ToOfficerId = request.OfficerId, Action = "Admin reassigned", Reason = "Assignment changed by administrator.", CreatedAt = DateTime.UtcNow });
+        await _db.SaveChangesAsync();
         await _auditLog.LogAsync(adminId, request.OfficerId.HasValue ? "Support Ticket Assigned" : "Support Ticket Unassigned",
             "SupportTicket", id,
             $"Admin changed ticket assignment from Officer #{previousOfficerId?.ToString() ?? "none"} to {newOfficerName ?? "unassigned"}.");

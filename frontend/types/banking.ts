@@ -188,6 +188,17 @@ export interface AdminAuditLog {
   timestamp: string;
 }
 
+export interface TicketAssignmentHistory {
+  id: number;
+  action: string;
+  actorRole: string;
+  actorName: string;
+  fromOfficerName: string | null;
+  toOfficerName: string | null;
+  reason: string;
+  createdAt: string;
+}
+
 export interface SupportTicket {
   id: number;
   userId: number;
@@ -199,6 +210,7 @@ export interface SupportTicket {
   department: string;
   createdAt: string;
   updatedAt: string;
+  assignmentHistory?: TicketAssignmentHistory[];
 }
 
 export interface UpdateProfileRequest {

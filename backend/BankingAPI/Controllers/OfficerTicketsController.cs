@@ -88,6 +88,44 @@ public class OfficerTicketsController : ControllerBase
           Status = t.Status, Priority = t.Priority, Department = t.Department, CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt }).ToListAsync());
     }
 
+    [HttpGet("{id:int}/reassignment-options")]
+    public async Task<IActionResult> GetReassignmentOptions(int id)
+    {
+        var officerId = GetOfficerId();
+        var ticket = await _db.SupportTickets.AsNoTracking().Where(item => item.Id == id && item.AssignedOfficerId == officerId).Select(item => new { item.Department }).FirstOrDefaultAsync();
+        if (ticket is null) return NotFound(new { message = "Assigned ticket not found." });
+        var options = await (from membership in _db.OfficerDepartments.AsNoTracking()
+            join user in _db.Users.AsNoTracking() on membership.OfficerId equals user.Id
+            join userRole in _db.UserRoles.AsNoTracking() on user.Id equals userRole.UserId
+            join role in _db.Roles.AsNoTracking() on userRole.RoleId equals role.Id
+            where user.IsActive && user.Id != officerId && role.Name == "Officer" && (membership.Department == ticket.Department || membership.Department == "General Support")
+            select new { user.Id, user.FullName, user.Email, membership.Department }).Distinct().OrderBy(item => item.Department == ticket.Department ? 0 : 1).ThenBy(item => item.FullName).ToListAsync();
+        return Ok(options);
+    }
+
+    [HttpPost("{id:int}/reject")]
+    public async Task<IActionResult> RejectAndReassign(int id, RejectTicketRequestDto request)
+    {
+        var officerId = GetOfficerId();
+        var ticket = await _db.SupportTickets.FirstOrDefaultAsync(item => item.Id == id && item.AssignedOfficerId == officerId);
+        if (ticket is null) return NotFound(new { message = "Assigned ticket not found." });
+        if (ticket.Status is "Resolved" or "Closed") return BadRequest(new { message = "Resolved or closed tickets cannot be rejected." });
+        var target = await _db.Users.FirstOrDefaultAsync(user => user.Id == request.TargetOfficerId && user.IsActive);
+        if (target is null || !await _db.UserRoles.Join(_db.Roles, ur => ur.RoleId, role => role.Id, (ur, role) => new { ur.UserId, role.Name }).AnyAsync(item => item.UserId == request.TargetOfficerId && item.Name == "Officer")) return BadRequest(new { message = "Choose an active officer." });
+        var eligible = await _db.OfficerDepartments.AnyAsync(item => item.OfficerId == target.Id && (item.Department == ticket.Department || item.Department == "General Support"));
+        if (!eligible || target.Id == officerId) return BadRequest(new { message = "The ticket can only be passed to another active officer in the same department or General Support." });
+        var reason = request.Reason.Trim();
+        if (reason.Length < 3) return BadRequest(new { message = "Please provide a rejection reason." });
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        _db.TicketAssignmentHistories.Add(new TicketAssignmentHistory { SupportTicketId = id, ActorUserId = officerId, ActorRole = "Officer", FromOfficerId = officerId, ToOfficerId = target.Id, Action = "Rejected and reassigned", Reason = reason, CreatedAt = DateTime.UtcNow });
+        ticket.AssignedOfficerId = target.Id; ticket.Status = "Open"; ticket.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await _auditLog.LogAsync(officerId, "Support Ticket Rejected and Reassigned", "SupportTicket", id, $"Officer rejected the ticket and passed it to {target.FullName}. Reason: {reason}");
+        await _notifications.CreateAsync(target.Id, "Ticket reassigned to you", $"Ticket #{id} was passed to you by an officer.");
+        await transaction.CommitAsync();
+        return Ok(new { message = "Ticket rejected and reassigned successfully.", ticketId = id, assignedOfficerId = target.Id, assignedOfficerName = target.FullName });
+    }
+
     [HttpPost("{id:int}/ai-summary")]
     public Task<IActionResult> GenerateAiSummary(int id, CancellationToken cancellationToken) =>
         GenerateAiResultAsync(id, _aiTicketService.GenerateSummaryAsync, "Summary", cancellationToken);
@@ -363,7 +401,14 @@ public class OfficerTicketsController : ControllerBase
 
         if (ticket == null)
             return NotFound(new { message = "Assigned ticket not found." });
-
+        ticket.AssignmentHistory = await (from item in _db.TicketAssignmentHistories.AsNoTracking()
+            join actor in _db.Users.AsNoTracking() on item.ActorUserId equals actor.Id
+            join previous in _db.Users.AsNoTracking() on item.FromOfficerId equals (int?)previous.Id into previousUsers
+            from previous in previousUsers.DefaultIfEmpty()
+            join next in _db.Users.AsNoTracking() on item.ToOfficerId equals (int?)next.Id into nextUsers
+            from next in nextUsers.DefaultIfEmpty()
+            where item.SupportTicketId == id orderby item.CreatedAt descending
+            select new TicketAssignmentHistoryDto { Id = item.Id, Action = item.Action, ActorRole = item.ActorRole, ActorName = actor.FullName, FromOfficerName = previous == null ? null : previous.FullName, ToOfficerName = next == null ? null : next.FullName, Reason = item.Reason, CreatedAt = item.CreatedAt }).ToListAsync();
         return Ok(ticket);
     }
 

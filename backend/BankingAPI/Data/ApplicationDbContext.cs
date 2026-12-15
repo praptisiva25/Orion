@@ -25,6 +25,7 @@ namespace BankingAPI.Data
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
         public DbSet<OfficerDepartment> OfficerDepartments => Set<OfficerDepartment>();
+        public DbSet<TicketAssignmentHistory> TicketAssignmentHistories => Set<TicketAssignmentHistory>();
         public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
         public DbSet<TicketSentimentJob> TicketSentimentJobs => Set<TicketSentimentJob>();
         public DbSet<TicketSentiment> TicketSentiments => Set<TicketSentiment>();
@@ -87,6 +88,17 @@ namespace BankingAPI.Data
             
             modelBuilder.Entity<OfficerDepartment>(entity => { entity.HasKey(item => new { item.OfficerId, item.Department }); entity.Property(item => item.Department).HasMaxLength(50); entity.HasIndex(item => item.Department); entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.OfficerId).OnDelete(DeleteBehavior.Cascade); });
             modelBuilder.Entity<SupportTicket>().HasIndex(ticket => new { ticket.Department, ticket.Status });
+            modelBuilder.Entity<TicketAssignmentHistory>(entity =>
+            {
+                entity.Property(item => item.Action).HasMaxLength(40);
+                entity.Property(item => item.ActorRole).HasMaxLength(20);
+                entity.Property(item => item.Reason).HasMaxLength(500);
+                entity.HasOne<SupportTicket>().WithMany().HasForeignKey(item => item.SupportTicketId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.ActorUserId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.FromOfficerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.ToOfficerId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(item => new { item.SupportTicketId, item.CreatedAt });
+            });
 
             modelBuilder.Entity<TicketMessage>()
             .HasOne<SupportTicket>()
