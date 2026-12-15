@@ -1,7 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { login } from "@/lib/auth";
 type PortalRole = "Customer" | "Admin" | "Officer";
 const details: Record<PortalRole, { title: string; description: string; destination: string }> = {
@@ -10,7 +9,6 @@ const details: Record<PortalRole, { title: string; description: string; destinat
  Officer: { title: "Officer sign in", description: "Access assigned applications, KYC reviews and support tickets.", destination: "/officer" },
 };
 export default function RoleLoginForm({ role }: { role: PortalRole }) {
- const router = useRouter();
  const [email,setEmail]=useState(""); const [password,setPassword]=useState(""); const [showPassword,setShowPassword]=useState(false); const [loading,setLoading]=useState(false); const [error,setError]=useState("");
  async function handleLogin(event: FormEvent<HTMLFormElement>) {
   event.preventDefault(); setError(""); setLoading(true);
@@ -23,7 +21,11 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
     throw new Error(actual ? `This account belongs to the ${actualLabel} portal. Please use the correct sign-in page.` : "Your account does not have an assigned role. Please contact support.");
    }
    if(new Date(result.expiresAt).getTime()<=Date.now()) throw new Error("The server returned an expired login token.");
-   sessionStorage.setItem("token",result.token); sessionStorage.setItem("user",JSON.stringify(result.user)); router.replace(details[role].destination);
+   sessionStorage.setItem("token", result.token);
+   sessionStorage.setItem("user", JSON.stringify(result.user));
+   // Start a fresh Next.js document after persisting the token. Client-side
+   // navigation can race dashboard effects that immediately call protected APIs.
+   window.location.replace(details[role].destination);
   } catch(err) { setError(err instanceof Error?err.message:"Something went wrong."); }
   finally { setLoading(false); }
  }
