@@ -639,8 +639,6 @@ namespace BankingAPI.Migrations
                     b.HasIndex("SupportTicketId", "SentAt");
 
                     b.ToTable("TicketMessages");
-
-                    b.Navigation("Attachments");
                 });
 
             modelBuilder.Entity("BankingAPI.Models.TicketMessageAttachment", b =>
@@ -1087,6 +1085,11 @@ namespace BankingAPI.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("BankingAPI.Models.TicketMessage", b =>
+                {
+                    b.Navigation("Attachments");
                 });
 #pragma warning restore 612, 618
         }
