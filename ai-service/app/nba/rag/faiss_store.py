@@ -8,7 +8,7 @@ import tempfile
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -55,6 +55,7 @@ class FaissVectorStore:
         model_id: str | None = None,
         model_version: str | None = None,
         as_of: date | None = None,
+        generation_publisher: Callable[[Path, str], None] | None = None,
     ) -> None:
         self._settings = settings or NbaRagSettings.from_environment()
         self._root = index_path or self._settings.faiss_index_path
@@ -62,6 +63,7 @@ class FaissVectorStore:
         self._model_version = model_version or self._settings.embedding_revision
         self._dimension = self._settings.embedding_dimension
         self._as_of = as_of or date.today()
+        self._generation_publisher = generation_publisher
         self._faiss: Any | None = None
         self._index: Any | None = None
         self._records: dict[int, KnowledgeChunk] = {}
@@ -212,6 +214,8 @@ class FaissVectorStore:
                 os.fsync(handle.fileno())
             metadata_tmp.replace(temp_dir / "metadata.json")
             temp_dir.replace(final_dir)
+            if self._generation_publisher is not None:
+                self._generation_publisher(final_dir, generation)
 
             current_tmp = self._root / f"CURRENT.{uuid.uuid4().hex}.tmp"
             with current_tmp.open("w", encoding="ascii", newline="\n") as handle:
