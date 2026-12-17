@@ -2,3 +2,4 @@
 
 # Development and API verification
 pytest>=8,<9
+moto[s3]>=5,<6
