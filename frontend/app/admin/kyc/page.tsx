@@ -66,7 +66,7 @@ export default function AdminKycPage() {
   }
   const visible = documents.filter((document) => {
     const query = search.trim().toLowerCase();
-    const matchesSearch = !query || [document.customerName, document.customerEmail, document.documentType, document.fileName].some((value) => value.toLowerCase().includes(query));
+    const matchesSearch = !query || [document.customerName, document.customerEmail, document.documentType, document.fileName].some((value) => (value ?? "").toLowerCase().includes(query));
     const matchesReviewer = (document.reviewerName ?? "").toLowerCase().includes(reviewerSearch.trim().toLowerCase());
     return matchesSearch && matchesReviewer && (filter === "All" || document.status.toLowerCase() === filter.toLowerCase());
   });

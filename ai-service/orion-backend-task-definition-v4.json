@@ -1,0 +1,117 @@
+{
+    "containerDefinitions":  [
+                                 {
+                                     "name":  "orion-backend",
+                                     "image":  "925663247756.dkr.ecr.ap-south-1.amazonaws.com/orion-backend:latest",
+                                     "cpu":  0,
+                                     "portMappings":  [
+                                                          {
+                                                              "containerPort":  8080,
+                                                              "hostPort":  8080,
+                                                              "protocol":  "tcp"
+                                                          }
+                                                      ],
+                                     "essential":  true,
+                                     "environment":  [
+                                                         {
+                                                             "name":  "ASPNETCORE_ENVIRONMENT",
+                                                             "value":  "Production"
+                                                         },
+                                                         {
+                                                             "name":  "KycStorage__Region",
+                                                             "value":  "ap-south-1"
+                                                         },
+                                                         {
+                                                             "name":  "ASPNETCORE_HTTP_PORTS",
+                                                             "value":  "8080"
+                                                         },
+                                                         {
+                                                             "name":  "KycStorage__Provider",
+                                                             "value":  "S3"
+                                                         },
+                                                         {
+                                                             "name":  "AllowedHosts",
+                                                             "value":  "*"
+                                                         },
+                                                         {
+                                                             "name":  "Cors__AllowedOrigins__0",
+                                                             "value":  "http://localhost:3000"
+                                                         },
+                                                         {
+                                                             "name":  "KycStorage__BucketName",
+                                                             "value":  "orion-bank-k-534798"
+                                                         },
+                                                         {
+                                                             "value":  "http://orion-ai:8001/",
+                                                             "name":  "AiService__BaseUrl"
+                                                         }
+                                                     ],
+                                     "mountPoints":  [
+
+                                                     ],
+                                     "volumesFrom":  [
+
+                                                     ],
+                                     "secrets":  [
+                                                     {
+                                                         "name":  "ConnectionStrings__DefaultConnection",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:ConnectionStrings__DefaultConnection::"
+                                                     },
+                                                     {
+                                                         "name":  "Jwt__Key",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:Jwt__Key::"
+                                                     },
+                                                     {
+                                                         "name":  "Jwt__Issuer",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:Jwt__Issuer::"
+                                                     },
+                                                     {
+                                                         "name":  "Jwt__Audience",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:Jwt__Audience::"
+                                                     },
+                                                     {
+                                                         "name":  "AdminSeed__Email",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:AdminSeed__Email::"
+                                                     },
+                                                     {
+                                                         "name":  "AdminSeed__Password",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/backend/production-ml4blv:AdminSeed__Password::"
+                                                     },
+                                                     {
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/ai/production-kZL1Wb:INTERNAL_SERVICE_KEY::",
+                                                         "name":  "INTERNAL_SERVICE_KEY"
+                                                     }
+                                                 ],
+                                     "logConfiguration":  {
+                                                              "logDriver":  "awslogs",
+                                                              "options":  {
+                                                                              "awslogs-group":  "/ecs/orion-backend",
+                                                                              "awslogs-region":  "ap-south-1",
+                                                                              "awslogs-stream-prefix":  "ecs"
+                                                                          }
+                                                          },
+                                     "systemControls":  [
+
+                                                        ]
+                                 }
+                             ],
+    "family":  "orion-backend",
+    "taskRoleArn":  "arn:aws:iam::925663247756:role/OrionBackendTaskRole",
+    "executionRoleArn":  "arn:aws:iam::925663247756:role/ecsTaskExecutionRole",
+    "networkMode":  "awsvpc",
+    "volumes":  [
+
+                ],
+    "placementConstraints":  [
+
+                             ],
+    "runtimePlatform":  {
+                            "cpuArchitecture":  "X86_64",
+                            "operatingSystemFamily":  "LINUX"
+                        },
+    "requiresCompatibilities":  [
+                                    "FARGATE"
+                                ],
+    "cpu":  "512",
+    "memory":  "1024"
+}

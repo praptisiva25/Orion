@@ -225,7 +225,10 @@ class FaissVectorStore:
             os.replace(current_tmp, self._root / "CURRENT")
         except Exception:
             shutil.rmtree(temp_dir, ignore_errors=True)
-            raise VectorStoreError("FAISS index generation could not be persisted.") from None
+            shutil.rmtree(final_dir, ignore_errors=True)
+            raise VectorStoreError(
+                "FAISS index generation could not be persisted."
+            ) from None
 
     def add(self, chunks: Sequence[KnowledgeChunk], vectors: Sequence[Sequence[float]]) -> int:
         self._ensure_loaded()

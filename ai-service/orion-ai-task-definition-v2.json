@@ -1,0 +1,103 @@
+{
+    "containerDefinitions":  [
+                                 {
+                                     "name":  "orion-ai-service",
+                                     "image":  "925663247756.dkr.ecr.ap-south-1.amazonaws.com/orion-ai-service@sha256:0734b52caac3e0243ddfe9a9c9b03f4907ace6f3e6a7e05c283de42bf6c7f02f",
+                                     "cpu":  0,
+                                     "portMappings":  [
+                                                          {
+                                                              "containerPort":  8001,
+                                                              "hostPort":  8001,
+                                                              "protocol":  "tcp",
+                                                              "name":  "http"
+                                                          }
+                                                      ],
+                                     "essential":  true,
+                                     "environment":  [
+                                                         {
+                                                             "name":  "ORION_S3_BUCKET",
+                                                             "value":  "orion-bank-k-534798"
+                                                         },
+                                                         {
+                                                             "name":  "NBA_FAISS_INDEX_PATH",
+                                                             "value":  "/tmp/orion-faiss"
+                                                         },
+                                                         {
+                                                             "name":  "HF_HOME",
+                                                             "value":  "/tmp/huggingface"
+                                                         },
+                                                         {
+                                                             "name":  "AWS_REGION",
+                                                             "value":  "ap-south-1"
+                                                         },
+                                                         {
+                                                             "name":  "GROQ_MODEL",
+                                                             "value":  "openai/gpt-oss-120b"
+                                                         },
+                                                         {
+                                                             "name":  "ORION_STORAGE_PROVIDER",
+                                                             "value":  "s3"
+                                                         }
+                                                     ],
+                                     "mountPoints":  [
+
+                                                     ],
+                                     "volumesFrom":  [
+
+                                                     ],
+                                     "secrets":  [
+                                                     {
+                                                         "name":  "INTERNAL_SERVICE_KEY",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/ai/production-kZL1Wb:INTERNAL_SERVICE_KEY::"
+                                                     },
+                                                     {
+                                                         "name":  "GROQ_API_KEY",
+                                                         "valueFrom":  "arn:aws:secretsmanager:ap-south-1:925663247756:secret:orion/ai/production-kZL1Wb:GROQ_API_KEY::"
+                                                     }
+                                                 ],
+                                     "logConfiguration":  {
+                                                              "logDriver":  "awslogs",
+                                                              "options":  {
+                                                                              "awslogs-group":  "/ecs/orion-ai-service",
+                                                                              "awslogs-region":  "ap-south-1",
+                                                                              "awslogs-stream-prefix":  "ecs"
+                                                                          }
+                                                          },
+                                     "healthCheck":  {
+                                                         "command":  [
+                                                                         "CMD-SHELL",
+                                                                         "python -c \"import socket; s=socket.create_connection((\u0027127.0.0.1\u0027,8001),3); s.close()\" || exit 1"
+                                                                     ],
+                                                         "interval":  30,
+                                                         "timeout":  5,
+                                                         "retries":  3,
+                                                         "startPeriod":  240
+                                                     },
+                                     "systemControls":  [
+
+                                                        ]
+                                 }
+                             ],
+    "family":  "orion-ai-service",
+    "taskRoleArn":  "arn:aws:iam::925663247756:role/OrionAITaskRole",
+    "executionRoleArn":  "arn:aws:iam::925663247756:role/ecsTaskExecutionRole",
+    "networkMode":  "awsvpc",
+    "volumes":  [
+
+                ],
+    "placementConstraints":  [
+
+                             ],
+    "runtimePlatform":  {
+                            "cpuArchitecture":  "X86_64",
+                            "operatingSystemFamily":  "LINUX"
+                        },
+    "requiresCompatibilities":  [
+                                    "FARGATE"
+                                ],
+    "cpu":  "1024",
+    "memory":  "4096",
+    "ephemeralStorage":  {
+                             "sizeInGiB":  30
+                         }
+}

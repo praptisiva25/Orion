@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListKnowledgeBase",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::orion-bank-k-534798",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "knowledge-base",
+            "knowledge-base/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ManageKnowledgeBaseObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::orion-bank-k-534798/knowledge-base/*"
+    }
+  ]
+}
