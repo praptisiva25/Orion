@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { bankingApi } from "@/lib/api";
 import { useAdminAuth } from "@/components/admin/AdminAuthContext";
+import { sha256 } from "@/lib/sha256";
 
 type Version = Record<string, unknown>;
 type DocumentGroup = { document_id: string; versions: Version[] };
@@ -48,8 +49,7 @@ export default function KnowledgeBasePage() {
     setBusy("upload");
     try {
       const nullable = (value: string) => value.trim() || null;
-      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-      const content_hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      const content_hash = sha256(await file.arrayBuffer());
       const manifest = {
         ...form, canonical_url: nullable(form.canonical_url), publication_date: nullable(form.publication_date),
         updated_date: nullable(form.updated_date), effective_date: nullable(form.effective_date),
