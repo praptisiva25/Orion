@@ -25,7 +25,6 @@ export default function KnowledgeBasePage() {
   });
 
   const load = useCallback(async () => {
-    setLoading(true);
     try { setDocuments(await bankingApi.getKnowledgeBaseDocuments()); setError(""); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load knowledge-base documents. Please try again."); }
     finally { setLoading(false); }
@@ -112,7 +111,7 @@ export default function KnowledgeBasePage() {
       <button disabled={!!busy} className="mt-5 rounded-lg bg-[#172C46] px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50">{busy === "upload" ? "Uploading…" : "Upload as draft"}</button>
     </form>
     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-[#172C46]">Saved documents</h2><button disabled={!!busy} onClick={()=>void load()} className="text-sm font-medium text-[#456B58] disabled:opacity-50">Refresh</button></div>
+      <div className="flex items-center justify-between"><h2 className="text-lg font-semibold text-[#172C46]">Saved documents</h2><button disabled={!!busy} onClick={() => { setLoading(true); void load(); }} className="text-sm font-medium text-[#456B58] disabled:opacity-50">Refresh</button></div>
       {loading ? <p className="py-8 text-sm text-slate-500">Loading documents…</p> : documents.length === 0 ? <p className="py-8 text-sm text-slate-500">No documents saved yet. Upload a PDF to get started.</p> : <div className="mt-4 space-y-4">
         {documents.map(doc=><article key={doc.document_id} className="rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-[#172C46]">{doc.document_id}</h3><p className="mt-1 text-xs text-slate-500">{doc.versions.length} saved version(s)</p></div><button disabled={!!busy} onClick={()=>void remove(doc.document_id)} className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-700 disabled:opacity-50">{busy===`delete:${doc.document_id}` ? "Deleting…" : "Delete all versions"}</button></div>

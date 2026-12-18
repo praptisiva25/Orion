@@ -149,7 +149,6 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
 
     const ticketId = initialTicketId;
     selectedTicketIdRef.current = ticketId;
-    setSelectedFiles([]);
     const detailsController = new AbortController();
     ticketDetailsAbortControllerRef.current = detailsController;
 
@@ -159,6 +158,7 @@ export default function OfficerTicketsWorkspace({ initialTicketId }: { initialTi
         const ticket = await bankingApi.getOfficerTicket(ticketId, detailsController.signal);
         if (detailsController.signal.aborted || selectedTicketIdRef.current !== ticketId) return;
 
+        setSelectedFiles([]);
         setSelected(ticket);
         setNewStatus(ticket.status);
         if (recommendationIndex !== null) {

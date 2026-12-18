@@ -90,9 +90,9 @@ export default function AdminSupportPage() {
     if (!requestedTicketId || !tickets.length) return;
     const requestedTicket = tickets.find((ticket) => ticket.id === requestedTicketId);
     if (!requestedTicket) return;
-    setRequestedTicketId(null);
     bankingApi.getAdminSupportTicket(requestedTicket.id)
       .then((detail) => {
+        setRequestedTicketId(null);
         setSelected(detail.ticket);
         setMessages(detail.messages);
         setAssignmentHistory(detail.assignmentHistory ?? detail.ticket.assignmentHistory ?? []);
