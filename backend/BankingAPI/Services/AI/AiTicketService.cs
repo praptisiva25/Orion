@@ -37,8 +37,9 @@ public sealed class AiTicketService : IAiTicketService
         AiNextBestActionRequestDto ticket,
         CancellationToken cancellationToken)
     {
+        const string endpoint = "v1/nba/recommendations";
         ValidateConfiguration();
-        using var request = new HttpRequestMessage(HttpMethod.Post, "v1/nba/recommendations")
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = JsonContent.Create(ticket)
         };
@@ -53,8 +54,10 @@ public sealed class AiTicketService : IAiTicketService
             if (!response.IsSuccessStatusCode)
             {
                 _logger?.LogWarning(
-                    "NBA FastAPI call failed; stage=fastapi_http status_code={StatusCode}",
-                    (int)response.StatusCode);
+                    "AI service returned a non-success response; endpoint={Endpoint} status_code={StatusCode} reason={ReasonPhrase}",
+                    endpoint,
+                    (int)response.StatusCode,
+                    response.ReasonPhrase);
             }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new AiTicketServiceException(502, "AI service authentication failed.");
@@ -69,7 +72,10 @@ public sealed class AiTicketService : IAiTicketService
                 cancellationToken: cancellationToken);
             if (!IsValidRecommendationResponse(result))
             {
-                _logger?.LogWarning("NBA FastAPI call failed; stage=fastapi_response_validation status_code={StatusCode}", (int)response.StatusCode);
+                _logger?.LogWarning(
+                    "AI service response validation failed; endpoint={Endpoint} status_code={StatusCode}",
+                    endpoint,
+                    (int)response.StatusCode);
                 throw new AiTicketServiceException(502, "AI service returned an invalid recommendation response.");
             }
             return result!;
@@ -78,20 +84,34 @@ public sealed class AiTicketService : IAiTicketService
         {
             throw;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            _logger?.LogWarning("NBA FastAPI call failed; stage=fastapi_timeout");
+            _logger?.LogWarning(
+                exception,
+                "AI service request timed out; endpoint={Endpoint} base_address={BaseAddress} timeout_seconds={TimeoutSeconds}",
+                endpoint,
+                GetSafeBaseAddress(),
+                _options.TimeoutSeconds);
             throw new AiTicketServiceException(504, "AI service request timed out.");
         }
         catch (HttpRequestException exception)
         {
-            _logger?.LogWarning(
-                "NBA FastAPI call failed; stage=fastapi_transport status_code={StatusCode}",
-                exception.StatusCode is null ? null : (int)exception.StatusCode.Value);
+            _logger?.LogError(
+                exception,
+                "AI service transport failure; endpoint={Endpoint} base_address={BaseAddress} http_status={HttpStatusCode} socket_error={SocketErrorCode}",
+                endpoint,
+                GetSafeBaseAddress(),
+                exception.StatusCode is null ? null : (int)exception.StatusCode.Value,
+                exception.HttpRequestError);
             throw new AiTicketServiceException(503, "AI service is unavailable.");
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            _logger?.LogError(
+                exception,
+                "AI service returned invalid JSON; endpoint={Endpoint} base_address={BaseAddress}",
+                endpoint,
+                GetSafeBaseAddress());
             throw new AiTicketServiceException(502, "AI service returned an invalid recommendation response.");
         }
     }
@@ -116,11 +136,22 @@ public sealed class AiTicketService : IAiTicketService
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning(
+                    "AI service returned a non-success response; endpoint={Endpoint} status_code={StatusCode} reason={ReasonPhrase}",
+                    endpoint,
+                    (int)response.StatusCode,
+                    response.ReasonPhrase);
+            }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 throw new AiTicketServiceException(502, "AI service authentication failed.");
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 throw new AiTicketServiceException(503, "AI service is busy. Please try again shortly.");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                throw new AiTicketServiceException(503, "AI service is temporarily unavailable.");
 
             if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
                 throw new AiTicketServiceException(422, "Invalid ticket content. Your message was flagged by our security checks. Please review it and submit a valid support request.");
@@ -136,43 +167,80 @@ public sealed class AiTicketService : IAiTicketService
 
             return result.Result;
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (AiTicketServiceException)
         {
+            throw;
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogWarning(
+                exception,
+                "AI service request timed out; endpoint={Endpoint} base_address={BaseAddress} timeout_seconds={TimeoutSeconds}",
+                endpoint,
+                GetSafeBaseAddress(),
+                _options.TimeoutSeconds);
             throw new AiTicketServiceException(504, "AI service request timed out.");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
+            _logger?.LogError(
+                exception,
+                "AI service transport failure; endpoint={Endpoint} base_address={BaseAddress} http_status={HttpStatusCode} socket_error={SocketErrorCode}",
+                endpoint,
+                GetSafeBaseAddress(),
+                exception.StatusCode is null ? null : (int)exception.StatusCode.Value,
+                exception.HttpRequestError);
             throw new AiTicketServiceException(503, "AI service is unavailable.");
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            _logger?.LogError(
+                exception,
+                "AI service returned invalid JSON; endpoint={Endpoint} base_address={BaseAddress}",
+                endpoint,
+                GetSafeBaseAddress());
             throw new AiTicketServiceException(502, "AI service returned an invalid response.");
         }
     }
 
     private void ValidateConfiguration()
     {
-        if (!Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri) ||
-            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
-            !string.IsNullOrEmpty(baseUri.UserInfo) ||
-            !string.IsNullOrEmpty(baseUri.Query) ||
-            !string.IsNullOrEmpty(baseUri.Fragment) ||
-            _options.TimeoutSeconds is < 1 or > 180)
-        {
-            throw new AiTicketServiceException(503, "AI service is not configured correctly.");
-        }
+        var baseUrlValid =
+            Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+            (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps) &&
+            string.IsNullOrEmpty(baseUri.UserInfo) &&
+            string.IsNullOrEmpty(baseUri.Query) &&
+            string.IsNullOrEmpty(baseUri.Fragment);
+        var timeoutValid = _options.TimeoutSeconds is >= 1 and <= 180;
+        var key = _options.InternalServiceKey ?? string.Empty;
+        var keyValid = key.Length >= 32 && key.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
-        var key = _options.InternalServiceKey;
-        if (key.Length < 32 || key.Any(character =>
-                !(char.IsAsciiLetterOrDigit(character) || character is '-' or '_')))
+        if (!baseUrlValid || !timeoutValid || !keyValid)
         {
+            _logger?.LogError(
+                "AI service configuration validation failed; base_url_valid={BaseUrlValid} timeout_valid={TimeoutValid} internal_key_valid={InternalKeyValid} timeout_seconds={TimeoutSeconds} base_address={BaseAddress}",
+                baseUrlValid,
+                timeoutValid,
+                keyValid,
+                _options.TimeoutSeconds,
+                GetSafeBaseAddress());
             throw new AiTicketServiceException(503, "AI service is not configured correctly.");
         }
     }
 
+    private string GetSafeBaseAddress()
+    {
+        var address = _httpClient.BaseAddress;
+        if (address is null)
+            return "(not set)";
+
+        return $"{address.Scheme}://{address.Host}:{address.Port}/";
+    }
+
     private static bool IsValidRecommendationResponse(AiNextBestActionResponseDto? response)
     {
-        const string generalDisclaimer = "General AI guidance \u2014 These suggestions are generated using general AI knowledge. They have not been verified against Orion's internal policies or approved banking procedures.";
+        const string generalDisclaimer = "General AI guidance — These suggestions are generated using general AI knowledge. They have not been verified against Orion's internal policies or approved banking procedures.";
         if (response is null || !response.AdvisoryOnly || response.Recommendations is null || response.Recommendations.Count is < 1 or > 5 ||
             response.RecommendationMode is not ("knowledge_backed" or "general_guidance") ||
             (response.RecommendationMode == "knowledge_backed" && (!response.EvidenceAvailable || response.Disclaimer is not null)) ||
