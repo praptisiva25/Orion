@@ -21,6 +21,18 @@ export default function OfficersDirectoryPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const authorized = useAdminAuth();
 
+  useEffect(() => {
+    function closeOtherMenus(event: PointerEvent) {
+      const target = event.target;
+      const clickedDetails = target instanceof Element ? target.closest("details") : null;
+      document.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(menu => {
+        if (menu !== clickedDetails) menu.removeAttribute("open");
+      });
+    }
+    document.addEventListener("pointerdown", closeOtherMenus);
+    return () => document.removeEventListener("pointerdown", closeOtherMenus);
+  }, []);
+
   async function load() { setOfficers(await bankingApi.getAdminOfficers()); }
   useEffect(() => {
     if (!authorized) return;
