@@ -29,6 +29,8 @@ export default function KnowledgeBasePage() {
     catch (e) { setError(e instanceof Error ? e.message : "Could not load knowledge-base documents. Please try again."); }
     finally { setLoading(false); }
   }, []);
+  // Loading is asynchronous; this effect fetches data when admin authorization becomes available.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (authorized) void load(); }, [authorized, load]);
   const change = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }));
 
