@@ -45,8 +45,11 @@ export default function CustomerShell({
 
         if (!roles.includes("customer")) {
           router.replace(
-            roles.includes("admin") ? "/admin" :
-            roles.includes("officer") ? "/officer" : "/login"
+            roles.includes("admin")
+              ? "/admin"
+              : roles.includes("officer")
+                ? "/officer"
+                : "/login",
           );
           return;
         }
@@ -65,7 +68,7 @@ export default function CustomerShell({
       }
     }
 
-    initialize();
+    void initialize();
   }, [router]);
 
   useEffect(() => {
@@ -79,7 +82,11 @@ export default function CustomerShell({
     }
 
     window.addEventListener("orion:notifications-updated", refreshUnreadCount);
-    return () => window.removeEventListener("orion:notifications-updated", refreshUnreadCount);
+    return () =>
+      window.removeEventListener(
+        "orion:notifications-updated",
+        refreshUnreadCount,
+      );
   }, []);
 
   function logout() {
@@ -100,14 +107,18 @@ export default function CustomerShell({
     <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
       <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-56">
         <div className="border-b border-white/10 px-4 py-5">
-          <Link href="/" aria-label="Orion Bank home" className="block">
+          <Link
+            href="/"
+            aria-label="Orion Bank home"
+            className="block w-fit"
+          >
             <Image
               src="/orion-logo.png"
               alt="Orion Bank"
               width={1920}
               height={768}
               priority
-              className="h-auto w-full max-w-[190px] object-contain"
+              className="block h-auto w-full max-w-[190px] object-contain mix-blend-screen"
             />
           </Link>
           <p className="mt-3 text-[9px] tracking-[0.2em] text-slate-300">
@@ -115,7 +126,10 @@ export default function CustomerShell({
           </p>
         </div>
 
-        <nav className="flex gap-1 overflow-x-auto px-2.5 py-3 md:flex-1 md:flex-col">
+        <nav
+          aria-label="Customer navigation"
+          className="flex gap-1 overflow-x-auto px-2.5 py-3 md:flex-1 md:flex-col"
+        >
           {navigation.map((item) => {
             const active =
               item.href === "/"
@@ -126,13 +140,14 @@ export default function CustomerShell({
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={`flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2 text-[12px] font-normal tracking-[0.005em] transition ${
                   active
-                    ? "bg-white text-[#172C46] font-semibold"
+                    ? "bg-white font-semibold text-[#172C46]"
                     : "text-slate-300 hover:bg-white/10 hover:text-white"
                 }`}
               >
-                <span>{item.icon}</span>
+                <span aria-hidden="true">{item.icon}</span>
                 <span>{item.label}</span>
                 {item.href === "/notifications" && unread > 0 && (
                   <span className="ml-auto rounded-full bg-[#DCE7F4] px-2 py-0.5 text-xs text-[#172C46]">
@@ -146,8 +161,11 @@ export default function CustomerShell({
 
         <div className="hidden border-t border-white/10 p-4 md:block">
           <p className="truncate text-[13px] font-medium">{user.fullName}</p>
-          <p className="mt-1 truncate text-[11px] text-slate-400">{user.email}</p>
+          <p className="mt-1 truncate text-[11px] text-slate-400">
+            {user.email}
+          </p>
           <button
+            type="button"
             onClick={logout}
             className="mt-4 text-xs text-slate-300 hover:text-white"
           >
@@ -165,7 +183,10 @@ export default function CustomerShell({
             <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF1F8] font-semibold text-[#294C73]">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EAF1F8] font-semibold text-[#294C73]"
+            >
               {user.fullName.charAt(0).toUpperCase()}
             </div>
             <div className="hidden sm:block">
@@ -175,6 +196,7 @@ export default function CustomerShell({
               <p className="text-xs text-slate-500">Customer account</p>
             </div>
             <button
+              type="button"
               onClick={logout}
               className="ml-2 text-sm text-slate-500 hover:text-[#172C46] md:hidden"
             >
@@ -183,7 +205,9 @@ export default function CustomerShell({
           </div>
         </header>
 
-        <div className="mx-auto max-w-[1600px] p-5 md:px-9 md:py-7">{children}</div>
+        <div className="mx-auto max-w-[1600px] p-5 md:px-9 md:py-7">
+          {children}
+        </div>
       </main>
     </div>
   );
