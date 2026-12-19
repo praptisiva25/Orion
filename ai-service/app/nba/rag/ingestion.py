@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tempfile
+import traceback
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -169,13 +170,29 @@ class DocumentIngestionPipeline:
         if manifest.expiry_date and manifest.expiry_date < current_date:
             raise DocumentIngestionError("Source has expired.")
 
+        stage = "embedding"
         try:
             vectors = embedding_provider.embed_documents([chunk.text for chunk in prepared.chunks])
+            stage = "faiss_index"
             indexed_count = vector_store.add(prepared.chunks, vectors)
         except EmbeddingProviderError:
+            logger.exception("Knowledge-base indexing failed during embedding.")
             raise DocumentIngestionError("Embedding model is temporarily unavailable.") from None
-        except Exception:
-            # No response body, chunk text, or exception from a provider/store is exposed.
+        except Exception as exc:
+            # Keep document text, provider response bodies, and exception messages out
+            # of CloudWatch. The stage, exception class, and traceback locations are
+            # enough to identify the failing operation without leaking source content.
+            frames = traceback.extract_tb(exc.__traceback__)
+            stack = " <- ".join(
+                f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}"
+                for frame in frames
+            )
+            logger.error(
+                "Knowledge-base indexing failed; stage=%s exception_type=%s traceback=%s",
+                stage,
+                type(exc).__name__,
+                stack,
+            )
             raise DocumentIngestionError("Document could not be added to the knowledge index.") from None
         return IngestionResult(
             manifest.document_id,
