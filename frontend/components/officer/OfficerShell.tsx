@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { bankingApi, ApiError } from "@/lib/api";
@@ -77,13 +78,8 @@ export default function OfficerShell({
 
   return (
     <div className="min-h-screen bg-[#F6F7F5] md:flex">
-      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-64">
-        <div className="border-b border-white/10 px-7 py-7">
-          <p className="text-xl font-bold tracking-[0.16em]">ORION BANK</p>
-          <p className="mt-1 text-[10px] tracking-[0.22em] text-slate-300">
-            OFFICER PORTAL
-          </p>
-        </div>
+      <aside className="flex w-full flex-col bg-[#06132D] text-white md:fixed md:inset-y-0 md:w-64">
+        <div className="border-b border-white/10 bg-[#06132D] px-6 py-5"><Link href="/officer" aria-label="Orion Bank officer dashboard" className="inline-flex w-fit"><Image src="/orion-logo.png" alt="Orion Bank" width={520} height={220} priority className="h-auto w-48 object-contain" /></Link><p className="mt-2 text-[10px] tracking-[0.22em] text-slate-300">OFFICER PORTAL</p></div>
 
         <nav className="flex gap-1 overflow-x-auto px-3 py-4 md:flex-1 md:flex-col">
           {navigation.map((item) => {

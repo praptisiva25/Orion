@@ -119,7 +119,7 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
               width={520}
               height={220}
               priority
-              className="h-auto w-56 object-contain mix-blend-screen sm:w-64 lg:w-72"
+              className="h-auto w-56 object-contain sm:w-64 lg:w-72"
             />
           </Link>
 
@@ -156,7 +156,7 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
         /* Separate staff brand panel for Admin and Officer portals */
         <section
           aria-label="Orion Bank staff welcome"
-          className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-[#172C46] p-12 text-white lg:flex xl:p-16"
+          className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-[#06132D] p-12 text-white lg:flex xl:p-16"
         >
           <div
             aria-hidden="true"
@@ -182,7 +182,7 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
               width={520}
               height={220}
               priority
-              className="h-auto w-56 object-contain mix-blend-screen xl:w-64"
+              className="h-auto w-56 object-contain xl:w-64"
             />
           </Link>
 

@@ -105,8 +105,8 @@ export default function CustomerShell({
 
   return (
     <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
-      <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-56">
-        <div className="border-b border-white/10 px-4 py-5">
+      <aside className="flex w-full flex-col bg-[#06132D] text-white md:fixed md:inset-y-0 md:w-56">
+        <div className="border-b border-white/10 bg-[#06132D] px-4 py-3">
           <Link
             href="/"
             aria-label="Orion Bank home"
@@ -115,13 +115,13 @@ export default function CustomerShell({
             <Image
               src="/orion-logo.png"
               alt="Orion Bank"
-              width={1920}
-              height={768}
+              width={520}
+              height={220}
               priority
-              className="block h-auto w-full max-w-[190px] object-contain mix-blend-screen"
+              className="block h-auto w-full max-w-[164px] object-contain"
             />
           </Link>
-          <p className="mt-3 text-[9px] tracking-[0.2em] text-slate-300">
+          <p className="mt-1.5 text-[9px] tracking-[0.2em] text-slate-300">
             BANKING, REIMAGINED.
           </p>
         </div>
