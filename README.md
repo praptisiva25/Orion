@@ -14,15 +14,15 @@ Customers can explore banking products, submit applications, upload KYC document
 - **Live Officer Portal:** [Open Officer Portal](http://orion-backend-alb-75138825.ap-south-1.elb.amazonaws.com/login/officer)
 - **Live Admin Portal:** [Open Admin Portal](http://orion-backend-alb-75138825.ap-south-1.elb.amazonaws.com/login/admin)
 
-## Demo Sign-In Credentials
+## Sign-In Credentials
 
 The following are placeholder credentials for documentation purposes. Replace them with the actual demo account credentials before sharing the live project. Do not use real customer passwords or production credentials here.
 
 | Portal | Email | Password |
 |---|---|---|
-| Customer | customer.demo@example.com | CustomerDemo@123 |
-| Officer | officer.demo@example.com | OfficerDemo@123 |
-| Admin | admin.demo@example.com | AdminDemo@123 |
+| Customer | gloryroseps.com | Gloryrose@123 |
+| Officer | officer200@orion.com | GloryOfficer@2026 |
+| Admin | admin100@gmail.com | GloryAdmin@2026 |
 
 ## AWS Deployment
 
