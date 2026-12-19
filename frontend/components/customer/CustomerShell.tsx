@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { bankingApi, ApiError } from "@/lib/api";
 import type { AuthUser } from "@/types/banking";
@@ -98,9 +99,18 @@ export default function CustomerShell({
   return (
     <div className="orion-customer min-h-screen bg-[#F5F7FB] md:flex">
       <aside className="flex w-full flex-col bg-[#172C46] text-white md:fixed md:inset-y-0 md:w-56">
-        <div className="border-b border-white/10 px-5 py-5">
-          <p className="text-[15px] font-semibold tracking-[0.15em]">ORION BANK</p>
-          <p className="mt-1 text-[9px] tracking-[0.2em] text-slate-300">
+        <div className="border-b border-white/10 px-4 py-5">
+          <Link href="/" aria-label="Orion Bank home" className="block">
+            <Image
+              src="/orion-logo.png"
+              alt="Orion Bank"
+              width={1920}
+              height={768}
+              priority
+              className="h-auto w-full max-w-[190px] object-contain"
+            />
+          </Link>
+          <p className="mt-3 text-[9px] tracking-[0.2em] text-slate-300">
             BANKING, REIMAGINED.
           </p>
         </div>

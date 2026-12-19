@@ -29,6 +29,51 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
   } catch(err) { setError(err instanceof Error?err.message:"Something went wrong."); }
   finally { setLoading(false); }
  }
+ if (role === "Customer") {
+  return (
+   <main className="min-h-screen bg-[#F4F6FA] lg:grid lg:grid-cols-[1.08fr_0.92fr]">
+    <section className="relative flex min-h-[300px] flex-col justify-between overflow-hidden bg-[#06132D] bg-cover bg-center bg-blend-multiply bg-[url('/Customer%20Landing%20Page.png')] px-7 py-8 text-white sm:px-12 sm:py-10 lg:min-h-screen lg:px-16 lg:py-12">
+     <Link href="/" className="relative z-10 inline-flex w-fit items-center">
+      <img src="/orion-logo.png" alt="Orion Bank" className="h-auto w-44 object-contain sm:w-52" />
+     </Link>
+     <div className="relative z-10 max-w-xl pb-4 pt-14 lg:pb-16">
+      <p className="mb-5 text-xs font-semibold uppercase tracking-[0.32em] text-[#C5D6F4]">Your money. Your future.</p>
+      <h1 className="max-w-lg text-4xl font-semibold leading-[1.12] tracking-tight sm:text-5xl lg:text-6xl">A smarter way to <span className="text-[#A9C8F5]">bank.</span></h1>
+      <p className="mt-6 max-w-md text-sm leading-7 text-slate-200 sm:text-base">A seamless banking experience, designed around you. Manage your money, explore opportunities and stay in control.</p>
+      <div className="mt-10 flex items-center gap-3 text-[10px] font-medium tracking-[0.28em] text-slate-300"><span className="h-px w-10 bg-[#A9C8F5]"/> BANKING, REIMAGINED.</div>
+     </div>
+     <p className="relative z-10 hidden text-xs text-slate-400 lg:block">© 2026 Orion Bank. All rights reserved.</p>
+    </section>
+    <section className="flex min-h-[calc(100vh-300px)] items-center justify-center px-6 py-12 sm:px-10 lg:min-h-screen lg:px-14">
+     <div className="w-full max-w-[430px]">
+      <div className="mb-10 lg:mb-14">
+       <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#55749F]">Welcome to Orion</p>
+       <h2 className="mt-3 text-3xl font-semibold tracking-tight text-[#0B1B38] sm:text-[38px]">Sign in to your account</h2>
+       <p className="mt-3 text-sm leading-6 text-[#718096]">Enter your credentials to access your personal banking dashboard.</p>
+      </div>
+      <form className="space-y-6" onSubmit={handleLogin}>
+       <div>
+        <label htmlFor="email" className="mb-2 block text-sm font-semibold text-[#263750]">Email address</label>
+        <input id="email" type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com" required autoComplete="username" className="h-[54px] w-full rounded-lg border border-[#DCE3ED] bg-white px-4 text-sm text-[#14243D] outline-none transition placeholder:text-[#A0AABA] focus:border-[#55749F] focus:ring-4 focus:ring-[#55749F]/10"/>
+       </div>
+       <div>
+        <div className="mb-2 flex items-center justify-between"><label htmlFor="password" className="block text-sm font-semibold text-[#263750]">Password</label></div>
+        <div className="relative">
+         <input id="password" type={showPassword?"text":"password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password" required autoComplete="current-password" className="h-[54px] w-full rounded-lg border border-[#DCE3ED] bg-white px-4 pr-20 text-sm text-[#14243D] outline-none transition placeholder:text-[#A0AABA] focus:border-[#55749F] focus:ring-4 focus:ring-[#55749F]/10"/>
+         <button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#55749F] hover:text-[#0B1B38]">{showPassword?"Hide":"Show"}</button>
+        </div>
+       </div>
+       {error&&<div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+       <button type="submit" disabled={loading} className="h-[54px] w-full rounded-lg bg-[#0B1B38] text-sm font-semibold text-white shadow-sm transition hover:bg-[#17345E] disabled:cursor-not-allowed disabled:opacity-60">{loading?"Signing in...":"Sign in"} <span className="ml-1">→</span></button>
+      </form>
+      <p className="mt-8 text-center text-sm text-[#718096]">Don&apos;t have an account? <Link href="/register" className="font-semibold text-[#315B91] hover:underline">Create an account</Link></p>
+      <p className="mt-7 text-center text-xs text-[#9AA5B4]"><Link href="/login" className="hover:text-[#315B91]">← Back to portal selection</Link></p>
+      <div className="mt-10 flex items-center justify-center gap-2 text-[11px] text-[#9AA5B4]"><span aria-hidden="true">▣</span> Secure and protected banking</div>
+     </div>
+    </section>
+   </main>
+  );
+ }
  return <main className="grid min-h-screen bg-white lg:grid-cols-2">
   <section className="relative hidden flex-col justify-between overflow-hidden bg-[#172C46] p-12 text-white lg:flex xl:p-16">
    <Link href="/" className="flex items-center gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-2xl text-[#172C46]">✦</div><div><p className="text-xl font-bold tracking-[0.15em]">ORION</p><p className="text-[10px] tracking-[0.35em] text-slate-400">BANK</p></div></Link>
