@@ -4,7 +4,6 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ApiError, bankingApi } from "@/lib/api";
 import type { AuthUser } from "@/types/banking";
