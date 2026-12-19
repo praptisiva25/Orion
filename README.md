@@ -20,7 +20,7 @@ The following are placeholder credentials for documentation purposes. Replace th
 
 | Portal | Email | Password |
 |---|---|---|
-| Customer | gloryroseps.com | Gloryrose@123 |
+| Customer | gloryroseps@gmail.com | Gloryrose@123 |
 | Officer | officer200@orion.com | GloryOfficer@2026 |
 | Admin | admin100@gmail.com | GloryAdmin@2026 |
 
