@@ -168,7 +168,7 @@ export default function RoleLoginForm({ role }: { role: PortalRole }) {
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#203B59]/70 via-transparent to-[#0D1B2D]/60"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0D1B2D]/60 via-transparent to-[#203B59]/70"
           />
 
           <Link
