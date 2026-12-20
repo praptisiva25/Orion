@@ -9,7 +9,7 @@ Customers can explore banking products, submit applications, upload KYC document
 ## Project Links
 
 - **Project Demo Video:** [Watch the demo](https://drive.google.com/file/d/1-m5Z2p6agv98cCWCNlQieB4jtFU0UY1i/view?usp=sharing)
-- **Project Report:** [Project Report](https://drive.google.com/file/d/1cd1xdw2Nbhl-pvUYRo5_u6vfCHTrFZZB/view?usp=sharing)
+- **Project Report:** [Project Report](https://drive.google.com/file/d/1YVeQQq_RnuUz57DeXPZD6xe8IXXtnKyH/view?usp=sharing)
 - **Live Customer Portal:** [Open Customer Portal](http://orion-backend-alb-75138825.ap-south-1.elb.amazonaws.com/login/customer)
 - **Live Officer Portal:** [Open Officer Portal](http://orion-backend-alb-75138825.ap-south-1.elb.amazonaws.com/login/officer)
 - **Live Admin Portal:** [Open Admin Portal](http://orion-backend-alb-75138825.ap-south-1.elb.amazonaws.com/login/admin)
