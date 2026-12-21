@@ -2,7 +2,7 @@
 
 Orion Bank is a demonstration digital banking platform with separate customer, officer, and administrator portals, a .NET backend, and a Python-based AI support service.
 
-Customers can explore banking products, submit applications, upload KYC documents, track application progress, and raise support tickets. Officers can manage applications, review KYC documents, and respond to customer issues with AI-assisted support. Administrators manage users, products, and the knowledge base.
+Customers can explore banking products, submit applications, upload KYC documents, track application progress and raise support tickets. Officers can manage applications, review KYC documents and respond to customer issues with AI-assisted support. Administrators manage users, products and the knowledge base.
 
 > **Disclaimer:** This project is developed for demonstration and learning purposes. All sample banking policies, products, interest rates, fees, and customer information are fictional.
 
